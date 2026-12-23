@@ -203,7 +203,7 @@ async function boot() {
     for (const o of updaters) run(o, updaters, dt);
     photo.update(dt, player.raised && game.mode === 'play');
     view.setLens(player.raised && game.mode === 'play' ? { focus: photo.focus, fov: camera.fov } : null);
-    sound.update(dt, camera, env);
+    env.bank = layout.shore(player.pos.x, player.pos.z); sound.update(dt, camera, env); // how near the reeds are, for the ear
     if (game.mode === 'play') { guide(dt); if ((hud -= dt) < 0) { hud = .1; const s = photo.subject; ui.hud({ hour: game.hour, day: game.day, heading: player.heading, look: player.look ?? player.heading, noise: player.noise, speed: player.speed, count: count(), pos: player.pos, fov: camera.fov, focus: photo.focus, state: photo.state, subject: s && s.clear > .3 && s.size > .025 ? { id: s.id, known: !!game.photos[s.id], size: s.size, special: !!s.a.special, x: s.cx, y: s.cy, w: s.w, h: s.h } : null }); } }
     view.render(dt);
   }

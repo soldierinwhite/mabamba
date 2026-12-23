@@ -15,14 +15,14 @@ const gain = (c, out, g) => { const n = c.createGain(); curve(n.gain, g); n.conn
 const filt = (c, out, type, f, q = 1, g = 0) => { const n = c.createBiquadFilter(); n.type = type; curve(n.frequency, f, true); n.Q.value = q; n.gain.value = g; n.connect(out); return n; };
 // pitched voice: f pitch curve, a loudness curve, vib [rate, cents-ish fraction], rough [rate, depth] amplitude flutter
 function tone(c, out, { type = 'sine', f, a, vib, rough }) {
-  const [t0, t1] = span(a), o = c.createOscillator(), g = gain(c, out, a); o.type = type; curve(o.frequency, f, true); let dst = g;
+  if (c.later?.(a[0][0], () => tone(c, out, { type, f, a, vib, rough }))) return; const [t0, t1] = span(a), o = c.createOscillator(), g = gain(c, out, a); o.type = type; curve(o.frequency, f, true); let dst = g;
   if (rough) { dst = gain(c, g, 1 - rough[1] / 2); const l = c.createOscillator(); l.type = 'triangle'; l.frequency.value = rough[0]; l.connect(gain(c, dst.gain, rough[1] / 2)); l.start(t0); l.stop(t1); }
   if (vib) { const l = c.createOscillator(); l.frequency.value = vib[0]; l.connect(gain(c, o.frequency, vib[1])); l.start(t0); l.stop(t1); }
   o.connect(dst); o.start(t0); o.stop(t1 + .01);
 }
 // filtered noise
 function hiss(c, out, { a, type = 'bandpass', f, q = 1, rough }) {
-  const [t0, t1] = span(a), s = c.createBufferSource(); s.buffer = noise(); s.loop = true; let d = gain(c, out, a);
+  if (c.later?.(a[0][0], () => hiss(c, out, { a, type, f, q, rough }))) return; const [t0, t1] = span(a), s = c.createBufferSource(); s.buffer = noise(); s.loop = true; let d = gain(c, out, a);
   if (rough) { const m = gain(c, d, 1 - rough[1] / 2), l = c.createOscillator(); l.frequency.value = rough[0]; l.connect(gain(c, m.gain, rough[1] / 2)); l.start(t0); l.stop(t1); d = m; }
   s.connect(filt(c, d, type, f, q)); s.start(t0, random() * 2.5); s.stop(t1 + .01);
 }
@@ -83,6 +83,8 @@ export const CALLS = {
   weaver: { d: 2.4, v: 3, ref: 9, g: .3, r: .4, s(c, o) { let t = .02; while (t < 2.1) { const f = R(2600, 5200), d = R(.03, .08); if (random() < .3) { for (let i = 0; i < 6; i++) { voice(c, o, { f: f * .3, a: hit(t, .5, .03), form: [[3300, 4, 1], [4700, 5, .7]] }); t += .034; } } else tone(c, o, { f: [[t, f], [t + d, f * R(.65, 1.4)]], a: hit(t, R(.3, .7), d + .02), vib: [90, 200] }); t += d + R(.02, .12); } } },
   toad: { d: .8, v: 3, ref: 7, g: .4, r: .4, s(c, o, k) { const p = 1 - k * .12; voice(c, o, { f: [[.02, 210 * p], [.35, 240 * p]], a: [[.02, 0], [.07, .8], [.3, .7], [.42, 0]], form: [[520 * p, 4, 1], [1150 * p, 5, .7]], rough: [52, .9], breath: .05 }); } },
   lap: { d: 1.1, v: 6, ref: 3, g: .3, s(c, o) { hiss(c, o, { type: 'lowpass', f: [[0, 300], [.2, 900], [.8, 300]], a: [[0, 0], [.16, .5], [.35, .25], [.9, 0]] }); for (let i = 0; i < 4; i++) { const t = R(.05, .6), f = R(240, 620); tone(c, o, { f: [[t, f], [t + .09, f * 1.5]], a: hit(t, R(.1, .35), .12, .015) }); } } },
+  buzz: { d: 3.2, v: 4, ref: 3, g: .1, r: .1, s(c, o, k) { const f = [148, 205, 262, 118][k]; tone(c, o, { type: 'sawtooth', f: [[0, f * 1.04], [1.5, f * 1.06], [1.9, f * .95], [3.1, f * .92]], a: [[0, 0], [1.0, .12], [1.6, .9], [2.1, .2], [3.1, 0]], vib: [R(5, 9), f * .02], rough: [R(24, 40), .3] }); } }, // something small goes by
+  creak: { d: 1.4, v: 5, ref: 3, g: .16, r: .3, s(c, o) { let t = .02; const f = R(420, 760), n = 7 + (random() * 9 | 0); for (let i = 0; i < n; i++) { hiss(c, o, { f: f * (1 + i * .02), q: 16, a: hit(t, sin(PI * (i + .5) / n), .035) }); t += R(.03, .085); } } }, // stems leaning on each other
   drip: { d: .3, v: 6, ref: 3, g: .3, s(c, o) { const f = R(1000, 2200); drip(c, o, .005, f, .7); drip(c, o, .02, f * .6, .3); } },
   // ---- the paddle and the camera ----
   stroke: { d: 1.5, v: 5, ref: 3, g: .5, s(c, o) { tone(c, o, { f: [[0, 230], [.1, 420]], a: hit(.0, .45, .15, .012) }); hiss(c, o, { type: 'lowpass', f: [[0, 1500], [.2, 650], [.8, 350]], a: [[0, 0], [.03, .55], [.25, .32], [.6, .22], [.95, 0]], rough: [R(6, 9), .4] }); for (let i = 0; i < 7; i++) drip(c, o, R(.05, .75), R(260, 700), R(.05, .2)); for (let i = 0; i < 6; i++) drip(c, o, .8 + i * .1 * R(.7, 1.3), R(900, 2100), .16 - i * .02); } },
@@ -97,6 +99,15 @@ export const CALLS = {
   better: { d: 3, v: 1, ref: 1, g: .4, r: .6, s(c, o) { kalimba(c, o, .01, N.C5, .45); kalimba(c, o, .16, N.F5, .5); kalimba(c, o, .16, N.A4, .22); } },
   new: { d: 4, v: 1, ref: 1, g: .55, r: .7, s(c, o) { [[0, 'F4', .4], [0, 'F3', .35], [.17, 'A4', .42], [.34, 'C5', .45], [.60, 'F5', .5], [.60, 'A4', .25], [.62, 'C4', .25]].forEach(([t, n, g]) => kalimba(c, o, t + .01, N[n], g)); } },
 };
+// How animals sit in the landscape. near: metres within which the call is clear; past that it sinks into the swamp quickly.
+// gap: seconds before the same species is heard again, [close by, far off]. Sounds without a gap are movements, never held back.
+const FIELD = {
+  jacana: { near: 5, gap: [9, 45] }, crane: { near: 8, gap: [10, 70] }, crane_dance: { near: 7, gap: [6, 45] }, hippo: { near: 7.5, gap: [8, 80] }, hippo_blow: { near: 5, gap: [5, 35] }, eagle: { near: 9, gap: [12, 80] },
+  colobus: { near: 12, gap: [18, 90] }, croc_hiss: { near: 5, gap: [8, 40] }, kingfisher: { near: 5, gap: [5, 40] }, otter: { near: 6, gap: [4, 35] }, otter_crunch: { near: 3.5, gap: [.4, 9] }, gonolek: { near: 6, gap: [10, 60] },
+  frog: { near: 3.5, gap: [1.2, 18] }, sitatunga: { near: 9, gap: [2, 25] }, shoebill: { near: 9, gap: [3, 60] },
+  dove: { near: 8 }, weaver: { near: 5 }, toad: { near: 4 }, splash: { near: 4.5 }, wings: { near: 4 }, plop: { near: 3.5 }, rustle: { near: 4 }, colobus_leap: { near: 7 },
+};
+const FALL = 1.7, SOFT = .68, EXTRA = 2; // how fast an animal fades with distance; how loud it is at all; extra takes drawn of every call, so that repeats differ
 const ALIAS = { croc: 'croc_hiss', flap: 'wings', splash_small: 'plop', gonolek_song: 'gonolek', clatter: 'shoebill', leap: 'colobus_leap', crunch: 'otter_crunch', blow: 'hippo_blow', hiss: 'croc_hiss', bark: 'sitatunga' };
 
 // ---- the finale: about twenty seconds for two thumbs, twelve quavers to the bar ----
@@ -110,14 +121,17 @@ function playSong(c, out, t0) { const q = .19; SONG.forEach((bar, b) => bar.forE
 
 // draw a call into a mono buffer, peak-normalised
 export async function renderCall(name, k = 0) {
-  const s = CALLS[name], c = new OfflineAudioContext(1, Math.ceil(s.d * SR), SR); s.s(c, c.destination, k); const b = await c.startRendering(), d = b.getChannelData(0); let p = 0; for (let i = 0; i < d.length; i++) p = max(p, abs(d[i]));
+  const s = CALLS[name], c = new OfflineAudioContext(1, Math.ceil(s.d * SR), SR); s.s(c, c.destination, k % s.v); const b = await c.startRendering(), d = b.getChannelData(0); let p = 0; for (let i = 0; i < d.length; i++) p = max(p, abs(d[i]));
   const g = p > 0 ? .9 / p : 0, tail = min(d.length, 900); for (let i = 0; i < d.length; i++) d[i] *= g; for (let i = 0; i < tail; i++) d[d.length - 1 - i] *= i / tail; b.rawPeak = p; return b;
 }
 
 // ================= beds: seamless stereo loops =================
 // drawn off the main thread; whatever rings past the end is folded back onto the beginning
-async function loop(D, T, fn) {
-  const c = new OfflineAudioContext(2, (D + T) * SR | 0, SR), n = D * SR | 0; fn(c); const b = await c.startRendering(), o = new AudioBuffer({ length: n, sampleRate: SR, numberOfChannels: 2 }); let p = 1e-6;
+async function loop(D, T, fn, SR = 44100) {
+  const c = new OfflineAudioContext(2, (D + T) * SR | 0, SR), n = D * SR | 0, bag = []; let now = false;
+  // hundreds of small sounds: build each one just before its moment, so that only the few that are sounding cost anything (where the browser can pause a drawing)
+  if (c.suspend) c.later = (t, f) => !now && t > 1.1 && (bag[t - .1 | 0] ||= []).push(f) > 0;
+  fn(c); now = true; bag.forEach((fs, i) => c.suspend(i).then(() => { for (const f of fs) f(); c.resume(); })); const b = await c.startRendering(), o = new AudioBuffer({ length: n, sampleRate: SR, numberOfChannels: 2 }); let p = 1e-6;
   for (let ch = 0; ch < 2; ch++) { const s = b.getChannelData(ch), d = o.getChannelData(ch); for (let i = 0; i < s.length; i++) d[i % n] += s[i]; for (let i = 0; i < n; i++) p = max(p, abs(d[i])); }
   for (let ch = 0; ch < 2; ch++) { const d = o.getChannelData(ch); for (let i = 0; i < n; i++) d[i] *= .8 / p; } return o;
 }
@@ -128,9 +142,31 @@ const crickets = () => loop(6, .2, c => { for (let q = 0; q < 13; q++) { const t
   for (let e = 0; e < n; e++) for (let u = 0; u < pulses; u++) { const t = off + e * per + u * .021, l = g * (trill ? .35 * (.55 + .45 * sin(e / n * 12.566 + q)) : 1); a.gain.setValueAtTime(0, t); a.gain.linearRampToValueAtTime(l, t + len * .5); a.gain.linearRampToValueAtTime(0, t + len); } o.start(); } });
 const cicadas = () => loop(7, 0, c => { for (let q = 0; q < 5; q++) { const o = c.createOscillator(), m = c.createOscillator(), am = c.createGain(), sw = c.createGain(), sweep = new Float32Array(128), n = 1 + (random() * 2 | 0), ph = random() * 6.28; for (let i = 0; i < 128; i++) sweep[i] = pow(.5 + .5 * sin(6.28319 * n * i / 127 + ph), 2.5);
   o.frequency.value = Math.round(R(4300, 6400)); m.frequency.value = Math.round(R(60, 110)); am.gain.value = .55; m.connect(gain(c, am.gain, .45)); m.connect(gain(c, o.frequency, m.frequency.value * 1.6)); o.connect(am); am.connect(sw); sw.gain.setValueCurveAtTime(sweep, 0, 7); sw.connect(panned(c, R(-.9, .9))); o.start(); m.start(); } });
-// reed frogs by the hundred: small glass bells at every distance
-const chorus = () => loop(12, 1.2, c => { for (let q = 0; q < 26; q++) { const f = R(2500, 3500), per = 12 / Math.round(12 / R(.45, 1.3)), near = random() ** 3, lp = filt(c, panned(c, R(-1, 1)), 'lowpass', 2600 + near * 6000, .5);
-  for (let t = random() * per; t < 12; t += per) { if (random() < .22) continue; const g = (.06 + near * .5) * R(.7, 1), o = t + R(0, .03); tone(c, lp, { f: [[o, f * .95], [o + .025, f]], a: [[o, 0], [o + .007, g], [o + .05, g * .5], [o + .3, 0]] }); } } });
+// reed frogs by the hundred: small glass bells at every distance, in waves that rise and die away
+const chorus = () => loop(21, 1.2, c => { for (let q = 0; q < 26; q++) { const f = R(2500, 3500), per = R(.6, 1.7), ph = random() * 6.283, w = 1 + (random() * 3 | 0), near = random() ** 3 * .6, lp = filt(c, panned(c, R(-1, 1)), 'lowpass', 2600 + near * 6000, .5);
+  for (let t = random() * per; t < 20.9; t += per * R(.9, 1.15)) { const up = .5 + .5 * sin(t / 21 * 6.283 * w + ph); if (random() > up * 1.1) continue; const g = (.06 + near * .5) * R(.6, 1) * (.3 + .7 * up), o = t + R(0, .03); tone(c, lp, { f: [[o, f * .95], [o + .025, f]], a: [[o, 0], [o + .007, g], [o + .05, g * .5], [o + .3, 0]] }); } } });
+// ---- the slow layers. Drawn at half rate: nothing in them needs more, and they are long, so that no ear finds the seam ----
+const HALF = 22050, hold = (D, T) => [[0, 0], [T * .5, .71], [T, 1], [D, 1], [D + T * .5, .71], [D + T, 0]]; // fades that sum to a steady level where the loop closes
+const swell = (c, out, D, T, n, lo, ph) => { const g = c.createGain(), k = 256, v = new Float32Array(k); for (let i = 0; i < k; i++) { const u = i / (k - 1) * (D + T) / D * 6.28319; v[i] = lo + (1 - lo) * clamp(.5 + .32 * sin(u * n + ph) + .24 * sin(u * (n + 2) + ph * 2.3)); } g.gain.setValueCurveAtTime(v, 0, D + T); g.connect(out); return g; };
+const hallOf = c => { const v = c.createConvolver(); v.normalize = false; v.buffer = impulse(c.sampleRate); v.connect(c.destination); return v; };
+// wind over a mile of papyrus: broad soft air, different in each ear, with the mop heads brushing each other
+const reeds = () => loop(29, 2, c => { for (const side of [-1, -.35, .35, 1]) { const p = panned(c, side * .9), ph = random() * 6; hiss(c, swell(c, p, 29, 2, 2, .25, ph), { f: R(330, 520), q: .5, a: hold(29, 2).map(([t, v]) => [t, v * .5]) }); hiss(c, swell(c, p, 29, 2, 3, .08, ph + .4), { f: R(1900, 2900), q: .6, a: hold(29, 2).map(([t, v]) => [t, v * .10]) }); }
+  for (let b = 0; b < 15; b++) { const t0 = R(0, 27), p = panned(c, R(-1, 1)), l = R(.05, .2); for (let i = 0; i < 16; i++) hiss(c, p, { f: R(1800, 6500), q: 2.5, a: hit(t0 + random() * 1.6, l * R(.3, 1), R(.02, .07), .006) }); } }, HALF);
+// small water: licks along a bank, bubbles let go from the mud
+const water = () => loop(23, 2, c => { for (const s of [-.8, .8]) hiss(c, swell(c, panned(c, s), 23, 2, 2, .4, random() * 6), { type: 'lowpass', f: 330, q: .3, a: hold(23, 2).map(([t, v]) => [t, v * .16]) });
+  for (let i = 0; i < 34; i++) { const t = R(0, 22.6), p = panned(c, R(-1, 1)), l = R(.08, .5), d = R(.35, .9); hiss(c, p, { type: 'lowpass', f: [[t, 280], [t + d * .3, R(600, 1100)], [t + d, 260]], a: [[t, 0], [t + d * .3, l * .5], [t + d, 0]] }); for (let k = 0; k < 3; k++) { const q = t + random() * d, f = R(260, 680); tone(c, p, { f: [[q, f], [q + .08, f * 1.45]], a: hit(q, l * R(.1, .5), .11, .014) }); } }
+  for (let i = 0; i < 5; i++) { let t = R(0, 21); const p = panned(c, R(-.9, .9)), f = R(380, 620); for (let k = 0; k < 6; k++) { drip(c, p, t, f * R(.85, 1.25), R(.04, .13)); t += R(.05, .16); } } }, HALF);
+// birds nobody could name, a long way off: each has a phrase of its own, softened by the air and the echo of the reeds
+const birds = () => loop(41, 2.1, c => { const hall = hallOf(c); for (let q = 0; q < 11; q++) { const far = R(.12, .6), p = panned(c, R(-1, 1)), lp = filt(c, gain(c, p, far * .4), 'lowpass', 1500 + far * 2600, .4); lp.connect(gain(c, hall, far * .55)); const base = R(1100, 3300), notes = Array.from({ length: 2 + (random() * 4 | 0) }, () => [base * pick([.75, .84, 1, 1, 1.12, 1.26]), R(.08, .26), R(.85, 1.2), R(.03, .14)]), vib = [R(8, 30), base * R(.004, .03)];
+  let t = R(0, 13); while (t < 37) { let u = t; for (const [f, d, bend, rest] of notes) { tone(c, lp, { f: [[u, f], [u + d, f * bend]], a: [[u, 0], [u + d * .25, .5], [u + d * .7, .4], [u + d, 0]], vib }); u += d + rest; } t = u + R(5, 15); } }
+  for (let q = 0; q < 4; q++) { let t = R(0, 34); const f = R(330, 440), g = gain(c, hall, .16); for (let k = 0; k < 6; k++) { tone(c, g, { f: [[t, f * .95], [t + .08, f], [t + .26, f * .95]], a: [[t, 0], [t + .1, .6], [t + .28, 0]] }); t += R(.38, .46); } } }, HALF);
+// the drowsy hum of midday: bees somewhere in the water lilies, grasshoppers scraping in the sedge
+const noon = () => loop(17, 1, c => { for (let q = 0; q < 4; q++) { const f = R(170, 250); tone(c, filt(c, swell(c, panned(c, R(-1, 1)), 17, 1, 1 + q % 3, 0, q * 1.7), 'lowpass', 760, .5), { type: 'sawtooth', f, a: hold(17, 1).map(([t, v]) => [t, v * .16]), vib: [R(3, 6), f * .018] }); }
+  for (let q = 0; q < 6; q++) { const p = panned(c, R(-1, 1)), f = R(5200, 8800), g = R(.05, .22); let t = R(0, 5); while (t < 16) { const n = 5 + (random() * 14 | 0); for (let k = 0; k < n && t < 16.8; k++) { hiss(c, p, { f, q: 5, a: hit(t, g * (.4 + .6 * k / n), .03, .008) }); t += .058; } t += R(1.8, 6); } } }, HALF);
+// the deep of the night: toads and bigger things beyond the papyrus, run together into one low murmur
+const deep = () => loop(33, 2.1, c => { const hall = hallOf(c), lp = filt(c, hall, 'lowpass', 620, .4), dry = filt(c, c.destination, 'lowpass', 420, .4); for (let q = 0; q < 9; q++) { const p = R(95, 215), g = R(.15, .55), o = c.createGain(); o.connect(gain(c, lp, g)); o.connect(gain(c, dry, g * .18)); let t = R(0, 6); while (t < 31) { const n = 1 + (random() * 5 | 0); for (let k = 0; k < n; k++) { tone(c, o, { type: 'sawtooth', f: [[t, p * .92], [t + .22, p]], a: [[t, 0], [t + .07, .5], [t + .2, .4], [t + .3, 0]], rough: [R(28, 46), .8] }); t += R(.36, .6); } t += R(2, 8); } }
+  for (const s of [-.9, .9]) hiss(c, swell(c, panned(c, s), 33, 2.1, 1, .4, s * 2), { type: 'lowpass', f: 190, q: .3, a: hold(33, 2.1).map(([t, v]) => [t, v * .35]) }); }, HALF);
+const BEDS = { crickets, cicadas, chorus, reeds, water, birds, noon, deep };
 function impulse(SR = 44100) { // open water ringed by reeds: soft, wide, no early slap
   const n = SR * 2 | 0, b = new AudioBuffer({ length: n, sampleRate: SR, numberOfChannels: 2 }); for (let c = 0; c < 2; c++) { const d = b.getChannelData(c); let lp = 0, e = 0; for (let i = 0; i < n; i++) { const t = i / SR, a = .55 * exp(-t * 2.4) + .05; lp += ((random() * 2 - 1) - lp) * a; const v = lp * exp(-t * 2.5) * min(1, t * 60) * (1 - t / 2); d[i] = v; e += v * v; } const g = 1 / Math.sqrt(e); for (let i = 0; i < n; i++) d[i] *= g; } return b;
 }
@@ -141,63 +177,78 @@ export function engine(ctx, bank, HR = true) {
   // master: gentle limiter, then a soft ceiling that cannot be passed
   const ceil = ctx.createWaveShaper(), cv = new Float32Array(1025); for (let i = 0; i < 1025; i++) { const x = i / 512 - 1; cv[i] = abs(x) < .7 ? x : Math.sign(x) * (.7 + .27 * Math.tanh((abs(x) - .7) / .27)); } ceil.curve = cv; ceil.connect(ctx.destination);
   const lim = ctx.createDynamicsCompressor(); lim.threshold.value = -9; lim.knee.value = 6; lim.ratio.value = 14; lim.attack.value = .003; lim.release.value = .18; lim.connect(ceil);
-  const master = node(.72, lim), sfx = node(1, master), bed = node(1.3, master), music = node(.32, master), verb = ctx.createConvolver(); verb.normalize = false; const room = () => { verb.buffer = bank.ir.sampleRate === ctx.sampleRate ? bank.ir : impulse(ctx.sampleRate); }; ctx.startRendering ? room() : setTimeout(room, 700); /* a convolver takes only its own rate; preparing it costs a few ms, so not in the same frame as the rest */ const wet = node(.55, verb); verb.connect(master);
+  const master = node(.72, lim), sfx = node(1, master), bed = node(.78, master), music = node(.32, master), verb = ctx.createConvolver(); verb.normalize = false; const room = () => { verb.buffer = bank.ir.sampleRate === ctx.sampleRate ? bank.ir : impulse(ctx.sampleRate); }; ctx.startRendering ? room() : setTimeout(room, 700); /* a convolver takes only its own rate; preparing it costs a few ms, so not in the same frame as the rest */ const wet = node(.55, verb); verb.connect(master);
   const musicWet = node(.5, wet); music.connect(musicWet);
-  const L = ctx.listener, live = new Set(), last = {}, at = { x: 0, y: 1, z: 0 };
+  const L = ctx.listener, live = new Set(), last = {}, took = {}, at = { x: 0, y: 1, z: 0 };
 
-  function shot(name, pos, vol = 1, { pan = 0, rate = 1, send, when = 0, hrtf = true } = {}) {
-    const s = CALLS[name], bufs = bank[name]; if (!s || !bufs?.length || !(vol > .004) || live.size > 40 || (pos && !isFinite(pos.x + pos.y + pos.z))) return null; const t = max(ctx.currentTime, when); if (t - (last[name] ?? -9) < .045) return null; last[name] = t; vol = min(vol, 1.5); // the same call twice at once would only add up to a spike
-    const src = ctx.createBufferSource(); src.buffer = pick(bufs); src.playbackRate.value = rate * R(.975, 1.025);
+  function shot(name, pos, vol = 1, { pan = 0, to = pan, rate = 1, send, when = 0, hrtf = true } = {}) {
+    const s = CALLS[name], F = FIELD[name], ref = F?.near ?? s?.ref, roll = F ? FALL : ROLL, bufs = bank[name]; if (!s || !bufs?.length || !(vol > .004) || live.size > 40 || (pos && !isFinite(pos.x + pos.y + pos.z))) return null; const t = max(ctx.currentTime, when); if (t - (last[name] ?? -9) < .045) return null; last[name] = t; vol = min(vol, 1.5); // the same call twice at once would only add up to a spike
+    const src = ctx.createBufferSource(); let b = pick(bufs); if (b === took[name] && bufs.length > 1) b = bufs[(bufs.indexOf(b) + 1) % bufs.length]; /* never the same take twice running */ src.buffer = took[name] = b; src.playbackRate.value = rate * (F ? R(.94, 1.06) : R(.975, 1.025));
     const g = ctx.createGain(); src.connect(g); let out = g, dist = 0; const nodes = [src, g];
-    if (pos) { dist = Math.hypot(pos.x - at.x, pos.y - at.y, pos.z - at.z); if (dist > s.ref * 45) return null;
-      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = clamp(19000 * exp(-dist / 95), 1300, 19000); lp.Q.value = .3; const p = ctx.createPanner(); p.panningModel = HR && hrtf && dist < 60 ? 'HRTF' : 'equalpower'; p.distanceModel = 'inverse'; p.refDistance = s.ref; p.rolloffFactor = ROLL; p.maxDistance = 1e4; // air takes the treble first
+    if (pos) { dist = Math.hypot(pos.x - at.x, pos.y - at.y, pos.z - at.z); if (dist > ref * 45) return null;
+      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = F ? clamp(17000 * exp(-max(0, dist - ref) / (ref * 2.6)), 1500, 17000) : clamp(19000 * exp(-dist / 95), 1300, 19000); lp.Q.value = .3; const p = ctx.createPanner(); p.panningModel = HR && hrtf && dist < 60 ? 'HRTF' : 'equalpower'; p.distanceModel = 'inverse'; p.refDistance = ref; p.rolloffFactor = roll; p.maxDistance = 1e4; // air takes the treble first
       if (p.positionX) { p.positionX.value = pos.x; p.positionY.value = pos.y; p.positionZ.value = pos.z; } else p.setPosition(pos.x, pos.y, pos.z); g.connect(lp); lp.connect(p); p.connect(sfx); out = lp; nodes.push(lp, p); }
-    else if (pan) { const p = ctx.createStereoPanner(); p.pan.value = pan; g.connect(p); p.connect(sfx); nodes.push(p); } else g.connect(sfx);
-    g.gain.value = s.g * vol; const near = s.ref / (s.ref + ROLL * max(0, dist - s.ref)), k = (send ?? s.r ?? .18) * (pos ? near + (1 - near) * .35 * near ** .4 : 1); const w = node(k * .8, wet); out.connect(w); nodes.push(w); // far things are mostly echo
+    else if (pan) { const p = ctx.createStereoPanner(); p.pan.value = pan; if (to !== pan) { p.pan.setValueAtTime(pan, t); p.pan.linearRampToValueAtTime(to, t + src.buffer.duration); } g.connect(p); p.connect(sfx); nodes.push(p); } else g.connect(sfx);
+    g.gain.value = s.g * vol * (F ? SOFT : 1); const near = ref / (ref + roll * max(0, dist - ref)), k = (send ?? s.r ?? .18) * (pos ? near + (1 - near) * .35 * near ** .4 : 1); const w = node(k * .8, wet); out.connect(w); nodes.push(w); // far things are mostly echo
     live.add(src); src.onended = () => { live.delete(src); nodes.forEach(n => n.disconnect()); }; src.start(t); return src;
   }
 
   // beds
-  const bedLoop = (buf, chain) => { const s = ctx.createBufferSource(), g = node(0, chain || bed); s.buffer = buf; s.loop = true; s.connect(g); s.start(0, random() * 2); return { s, g, set(v, k = .8) { g.gain.setTargetAtTime(v, ctx.currentTime, k); } }; };
+  // a layer still being drawn joins in when it is ready
+  const bedLoop = (buf, chain) => { const g = node(0, chain || bed), s = ctx.createBufferSource(), name = typeof buf === 'string' ? buf : null; s.loop = true; s.connect(g); const go = b => { s.buffer = b; s.start(0, random() * b.duration); }; if (!name) go(buf); let on = !name; return { s, g, wake() { if (!on && bank[name]) { on = true; g.gain.cancelScheduledValues(0); g.gain.value = 0; go(bank[name]); } }, set(v, k = .8) { g.gain.setTargetAtTime(v, ctx.currentTime, k); } }; };
   const lowReeds = filt(ctx, bed, 'bandpass', 520, .5), highReeds = filt(ctx, bed, 'highpass', 3300, .4), hull = filt(ctx, bed, 'lowpass', 620, .6), hullHi = filt(ctx, bed, 'bandpass', 1500, .7);
-  const W = { low: bedLoop(noise(), lowReeds), high: bedLoop(noise(), highReeds), hull: bedLoop(noise(), hull), hullHi: bedLoop(noise(), hullHi), cr: bedLoop(bank.crickets), ci: bedLoop(bank.cicadas), fr: bedLoop(bank.chorus) }; W.high.s.playbackRate.value = .83; W.hull.s.playbackRate.value = .7;
+  const W = { low: bedLoop(noise(), lowReeds), high: bedLoop(noise(), highReeds), hull: bedLoop(noise(), hull), hullHi: bedLoop(noise(), hullHi), cr: bedLoop('crickets'), ci: bedLoop('cicadas'), fr: bedLoop('chorus'), reeds: bedLoop('reeds'), water: bedLoop('water'), birds: bedLoop('birds'), noon: bedLoop('noon'), deep: bedLoop('deep') }; W.high.s.playbackRate.value = .83; W.hull.s.playbackRate.value = .7;
 
   // music: now and then a few notes, as if the guide had a kalimba in his lap
   const SC = ['F3', 'A3', 'C4', 'D4', 'F4', 'G4', 'A4', 'C5', 'D5', 'F5'].map(n => N[n]); let nextMusic = ctx.currentTime + 14, songUntil = 0;
   function pad(t, len) { for (const f of pick([[N.F2, N.C3, N.A3], [N.D3, N.A3, N.F3], [N.F2, N.C3, N.G3]])) for (const d of [-1, 1]) { const g = ctx.createGain(), lp = filt(ctx, g, 'lowpass', 520, .3), o = ctx.createOscillator(); o.type = 'triangle'; o.frequency.value = f * (1 + d * .0022); curve(g.gain, [[t, 0], [t + len * .4, .055], [t + len * .6, .05], [t + len, 0]]); g.connect(music); o.connect(lp); o.start(t); o.stop(t + len + .1); o.onended = () => g.disconnect(); } }
   function phrase(t) { const q = R(.27, .36); let i = 4 + (random() * 4 | 0), n = 6 + (random() * 6 | 0), at = t + 2; pad(t, 16); for (let k = 0; k < n; k++) { kalimba(ctx, music, at, SC[i], R(.22, .36) * (k === n - 1 ? 1.1 : 1)); if (random() < .3 && i > 3) kalimba(ctx, music, at + .012, SC[i - 3], .16); i = clamp(i + pick([-2, -1, -1, 1, 1, 2]), 1, 9); at += q * pick([1, 1, 2, 2, 3]); } kalimba(ctx, music, at + q, N.F4, .24); kalimba(ctx, music, at + q + .02, N.F3, .2); }
 
-  let lapT = 1, birdT = 3, dripT = 5, toadT = 3, acc = 0; const pv = { x: 0, y: 0, z: 0 };
+  // Who may call now? One voice at a time: close by an animal answers freely, far off the swamp leaves long silences between calls.
+  const wait = {}; let hushT = 0;
+  function may(name, pos) { const F = FIELD[name]; if (!F?.gap || !pos) return true; const now = ctx.currentTime, d = Math.hypot(pos.x - at.x, pos.y - at.y, pos.z - at.z), close = 1 - smooth(F.near * 1.2, F.near * 4, d);
+    if (now < (wait[name] ?? 0) * (close > .5 ? 0 : 1) || now < (wait[name + '+'] ?? 0) || (close < .6 && now < hushT)) return false;
+    wait[name] = now + (F.gap[0] + (F.gap[1] - F.gap[0]) * (1 - close)) * R(.75, 1.4); wait[name + '+'] = now + F.gap[0] * R(.8, 1.2); hushT = now + R(5, 12); return true; }
+
+  let lapT = 1, birdT = 9, dripT = 5, toadT = 6, smallT = 7, gustT = 0, gust = .5, acc = 0; const pv = { x: 0, y: 0, z: 0 };
+  const dawnOf = h => 1 - smooth(8.5, 11, h);
   function far(name, a, b, vol, h) { const an = random() * 6.283, d = R(a, b); pv.x = at.x + cos(an) * d; pv.y = h; pv.z = at.z + sin(an) * d; shot(name, pv, vol, { hrtf: false, rate: R(.94, 1.06) }); }
   return {
     master, live, shot,
-    play(name, pos, vol = 1) { const n = CALLS[name] ? name : ALIAS[name]; if (n) shot(n, pos, vol, {}); },
+    play(name, pos, vol = 1) { const n = CALLS[name] ? name : ALIAS[name]; if (n && may(n, pos)) shot(n, pos, vol, {}); },
     paddle(s, side) { shot(s > .8 ? 'stroke_hard' : 'stroke', null, s > .8 ? .55 : .35 + s * .6, { pan: (side || 0) * .5, rate: s < .3 ? 1.08 : 1 }); },
     ui(name) { if (name === 'finale') { songUntil = nextMusic = playSong(ctx, node(1.5, music), ctx.currentTime + .6) + 60; pad(ctx.currentTime + .3, 22); } else if (CALLS[name]) { shot(name, null, 1); if (name === 'new') nextMusic = max(nextMusic, ctx.currentTime + 25); } },
     update(dt, camera, env) {
       const e = camera.matrixWorld.elements, now = ctx.currentTime; at.x = e[12]; at.y = e[13]; at.z = e[14];
       if (L.positionX) { L.positionX.value = e[12]; L.positionY.value = e[13]; L.positionZ.value = e[14]; L.forwardX.value = -e[8]; L.forwardY.value = -e[9]; L.forwardZ.value = -e[10]; L.upX.value = e[4]; L.upY.value = e[5]; L.upZ.value = e[6]; } else { L.setPosition(e[12], e[13], e[14]); L.setOrientation(-e[8], -e[9], -e[10], e[4], e[5], e[6]); }
       const h = env.hour, wind = env.wind?.z ?? .4, sp = env.player?.speed || 0;
-      if ((acc += dt) > .2) { acc = 0; const night = max(smooth(18.0, 19.5, h), 1 - smooth(5.9, 6.9, h)), day = smooth(7.5, 10.5, h) * (1 - smooth(16.5, 18.2, h)), k = .6 + .4 * sin(now * .23) * sin(now * .071 + 1);
-        W.low.set(.05 + wind * wind * .20); W.high.set(.006 + wind * wind * .040 * k); W.hull.set(min(.34, pow(sp / 3.6, 1.4) * .34), .35); W.hullHi.set(min(.07, pow(sp / 3.6, 2) * .07), .35);
-        W.cr.set(.012 + night * .085, 2); W.ci.set(day * .030 * (.5 + .5 * sin(now * .05)), 2); W.fr.set(smooth(17.7, 19.4, h) * .20 + (1 - smooth(5.9, 6.5, h)) * .10, 2); }
-      if ((lapT -= dt * (1 + sp * .7)) < 0) { lapT = R(.9, 3.2); shot('lap', null, R(.25, .7) * (.6 + wind * .6), { pan: R(-.8, .8), rate: R(.8, 1.25) }); }
-      if ((dripT -= dt) < 0) { dripT = R(4, 14); shot('drip', null, R(.1, .3), { pan: R(-.6, .6) }); }
-      if ((birdT -= dt) < 0) { const d = 1 - max(smooth(18.2, 19, h), 1 - smooth(5.9, 6.3, h)), dawn = 1 - smooth(8.5, 11, h); birdT = R(4, 11) * (1.6 - dawn * .8); if (random() < d) random() < .45 ? far('dove', 35, 90, R(.5, .9), 5) : far('weaver', 14, 45, R(.4, .8), 2.5); }
-      if ((toadT -= dt) < 0) { const n = smooth(18.3, 19.6, h); toadT = R(1.2, 5); if (random() < n) random() < .55 ? far('toad', 10, 45, R(.3, .8), .1) : far('frog', 5, 22, R(.4, .9), .4); }
+      if ((gustT -= dt) < 0) { gustT = R(5, 14); gust = random() ** 1.4; } // the wind comes and goes, and everything it touches with it
+      if ((acc += dt) > .2) { acc = 0; for (const n in W) W[n].wake(); const night = max(smooth(18.0, 19.5, h), 1 - smooth(5.9, 6.9, h)), day = smooth(7.5, 10.5, h) * (1 - smooth(16.5, 18.2, h)), dawn = smooth(5.7, 6.3, h) * (1 - smooth(8.5, 11, h)), dusk = smooth(16.2, 17.4, h) * (1 - smooth(18.3, 19.2, h));
+        const bank = smooth(-11, -1.5, env.bank ?? -6), air = .35 + wind * .5 + gust * .5; // bank: 0 out on open water, 1 in against the reeds
+        W.low.set(.03 + wind * wind * .10 + gust * .03, 3); W.high.set(.003 + wind * wind * .012, 3); W.reeds.set((.12 + bank * .07) * air, 3); W.water.set(.16 + bank * .08 + wind * .08, 2);
+        W.hull.set(min(.34, pow(sp / 3.6, 1.4) * .34), .35); W.hullHi.set(min(.07, pow(sp / 3.6, 2) * .07), .35);
+        W.birds.set(.09 * (1 - night) + dawn * .19 + dusk * .10, 4); W.noon.set(day * (.06 + bank * .06), 4); W.deep.set(night * .19, 4);
+        W.cr.set(.008 + night * (.065 + bank * .03) + dusk * .022, 3); W.ci.set(day * .026 * (.35 + .65 * (.5 + .5 * sin(now * .05))), 3); W.fr.set(smooth(17.7, 19.4, h) * (.085 + bank * .05) + (1 - smooth(5.9, 6.5, h)) * .05, 3); }
+      if ((lapT -= dt * (1 + sp * .7)) < 0) { lapT = R(1.1, 4); shot('lap', null, R(.2, .6) * (.6 + wind * .6), { pan: R(-.8, .8), rate: R(.75, 1.3) }); }
+      if ((dripT -= dt) < 0) { dripT = R(5, 18); shot('drip', null, R(.1, .3), { pan: R(-.6, .6) }); }
+      if ((smallT -= dt) < 0) { smallT = R(7, 20); const lit = 1 - max(smooth(18.2, 19, h), 1 - smooth(6, 7.5, h)), a = R(.4, 1), k = random(); // small things nearby
+        if (k < .3 * lit) { const s = random() < .5 ? -1 : 1; shot('buzz', null, a * .7, { pan: -s, to: s, rate: R(.85, 1.2) }); } else if (k < .6) shot('creak', null, a * (.4 + gust * .6), { pan: R(-1, 1), rate: R(.8, 1.2) }); else far('plop', 9, 30, a * .8, 0); }
+      if ((birdT -= dt) < 0) { const d = 1 - max(smooth(18.2, 19, h), 1 - smooth(5.9, 6.3, h)); birdT = R(26, 60) * (1.3 - dawnOf(h) * .5); if (random() < d) random() < .6 ? far('dove', 35, 90, R(.6, 1), 5) : far('weaver', 20, 50, R(.5, .9), 2.5); }
+      if ((toadT -= dt) < 0) { const n = smooth(18.3, 19.6, h); toadT = R(9, 26); if (random() < n) far('toad', 14, 50, R(.5, 1), .1); }
       if (now > nextMusic) { nextMusic = now + R(55, 110); phrase(now + .1); }
     },
   };
 }
-export async function makeBank(b, only) { // names in order of need; yields between jobs so that no frame is lost
+export async function makeBank(b, only, extra = EXTRA) { // names in order of need; yields between jobs so that no frame is lost
   const ORDER = ['stroke', 'lap', 'shutter', 'raise', 'lower', 'splash', 'plop', 'rustle', 'bump', 'jacana', 'crane', ...Object.keys(CALLS)];
-  for (const n of only || new Set(ORDER)) { const a = b[n] ||= []; for (let k = a.length; k < CALLS[n].v; k++) { try { a.push(await renderCall(n, k)); } catch { /* the sound is simply missing */ } } }
+  for (const n of only || new Set(ORDER)) { const a = b[n] ||= []; for (let k = a.length, v = CALLS[n].v + (FIELD[n] ? extra : 0); k < v; k++) { try { a.push(await renderCall(n, k)); } catch { /* the sound is simply missing */ } } }
 }
 
 export function createAudio() {
   let ctx = null, eng = null, muted = false, starting = false;
   // drawing needs no permission to make noise, so it happens behind the loading screen; calls follow in order of need
-  const bank = {}, ready = (async () => { bank.ir = impulse(48000); [bank.crickets, bank.cicadas, bank.chorus] = await Promise.all([crickets(), cicadas(), chorus()]); makeBank(bank); })(); ready.catch(() => {});
+  const bank = {}, ready = (async () => { bank.ir = impulse(48000); const draw = async n => { try { bank[n] = await BEDS[n](); } catch { /* one layer fewer */ } };
+    await Promise.all([draw('crickets'), draw('cicadas')]); (async () => { await makeBank(bank, null, 0); for (const n of ['reeds', 'water', 'birds', 'chorus', 'deep', 'noon']) await draw(n); await makeBank(bank); })(); })(); ready.catch(() => {});
   const safe = f => (...a) => { if (eng && ctx.state === 'running') try { f(...a); } catch (e) { console.warn('audio', e.message); } };
   const fade = () => { if (eng) eng.master.gain.setTargetAtTime(muted ? 0 : .72, ctx.currentTime, .12); };
   document.addEventListener('visibilitychange', () => { if (!ctx) return; document.hidden ? ctx.suspend() : ctx.resume(); });
@@ -216,4 +267,4 @@ export function createAudio() {
     get state() { return ctx?.state; },
   };
 }
-export const _beds = { crickets, cicadas, chorus, impulse }; // for tests
+export const _beds = { ...BEDS, impulse }; // for tests
