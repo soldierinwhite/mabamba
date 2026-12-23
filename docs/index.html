@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mabamba photo safari</title>
+<meta name="claude:search" content="A first-person 3D game. You paddle a wooden canoe through a papyrus swamp in Uganda and photograph twelve wild animals, from hippos and crowned cranes to a hidden shoebill. Photos are scored and kept in a field notebook. Atmospheric, realistic light from dawn to a firefly night. A wildlife photography, exploration or Pokemon Snap style game.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="Paddle a canoe through a papyrus swamp in Uganda and photograph twelve wild animals, from hippos to a hidden shoebill.">
+<meta name="theme-color" content="#10251b">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"}}</script>
+</head>
+<body>
+<canvas id="view" aria-label="The swamp, seen from the canoe"></canvas>
+<div id="ui"></div>
+<div id="fail" hidden role="alert"><h1>The canoe is stuck</h1><p></p><button type="button">Reload</button></div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,7 @@
+# test pictures and local leftovers
+shots/
+tools_none
+tools/sheet.html
+tools/_*
+__pycache__/
+.claude/

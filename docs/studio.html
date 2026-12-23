@@ -1,0 +1,25 @@
+<!DOCTYPE html><meta charset=utf-8><title>Studio</title><style>body{margin:0;overflow:hidden;background:#789}canvas{display:block}</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"}}</script>
+<script type="module">
+// studio.html?m=shoebill&act=idle&t=2&yaw=35&pitch=8&dist=3&y=0.7&fov=30&water=1&hour=8&run=1
+import * as THREE from 'three'; import { U, quality } from './js/shared.js';
+const q = new URLSearchParams(location.search), n = (k, d) => q.has(k) ? +q.get(k) : d;
+quality.level = n('q', 2);
+const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); r.setSize(innerWidth, innerHeight); r.toneMapping = THREE.ACESFilmicToneMapping; r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap; document.body.append(r.domElement);
+const sc = new THREE.Scene(), cam = new THREE.PerspectiveCamera(n('fov', 30), innerWidth / innerHeight, .01, 200); cam.layers.enable(1);
+const cv = document.createElement('canvas'); cv.width = 1024; cv.height = 512; const x = cv.getContext('2d'), g = x.createLinearGradient(0, 0, 0, 512); [[0, '#7fa8d0'], [.42, '#cfd6cf'], [.5, '#e9d9b4'], [.52, '#5c6a45'], [1, '#2c3320']].forEach(s => g.addColorStop(...s)); x.fillStyle = g; x.fillRect(0, 0, 1024, 512);
+const bg = new THREE.CanvasTexture(cv); bg.mapping = THREE.EquirectangularReflectionMapping; bg.colorSpace = THREE.SRGBColorSpace; sc.background = bg;
+sc.environment = new THREE.PMREMGenerator(r).fromEquirectangular(bg).texture; sc.environmentIntensity = .7;
+const sun = new THREE.DirectionalLight('#ffe2b0', 3.4); U.uSunDir.value.set(.55, .6, .5).normalize(); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.normalBias = .01; sc.add(sun, sun.target);
+const water = n('water', 0), fl = new THREE.Mesh(new THREE.CircleGeometry(60, 64).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial(water ? { color: '#1b2416', roughness: .08, transparent: true, opacity: .82 } : { color: '#5d6a40', roughness: 1 })); fl.receiveShadow = true; sc.add(fl);
+try {
+  const mod = await import(`./js/animals/${q.get('m')}.js`), t0 = performance.now(), M = mod.buildModel(); sc.add(M.group);
+  window.M = M; window.buildMs = Math.round(performance.now() - t0); let tris = 0; M.group.traverse(o => { if (o.isMesh) tris += (o.geometry.index?.count ?? o.geometry.attributes.position.count) / 3 * (o.isInstancedMesh ? o.count : 1); }); window.tris = tris;
+  const D = n('dist', 3), yaw = n('yaw', 35) * Math.PI / 180, p = n('pitch', 8) * Math.PI / 180, y = n('y', .5), S = Math.max(D * .7, .2);
+  sun.position.copy(U.uSunDir.value).multiplyScalar(S * 4).add(new THREE.Vector3(0, y, 0)); sun.target.position.set(0, y, 0); Object.assign(sun.shadow.camera, { left: -S, right: S, top: S, bottom: -S, near: .01, far: S * 9 }); sun.shadow.camera.updateProjectionMatrix();
+  cam.position.set(Math.sin(yaw) * Math.cos(p) * D + n('x', 0), y + Math.sin(p) * D, Math.cos(yaw) * Math.cos(p) * D + n('z', 0)); cam.lookAt(n('x', 0), y, n('z', 0));
+  M.setAction?.(q.get('act') || 'idle'); const end = n('t', 1.5); let t = 0;
+  window.step = s => { for (let i = 0; i < s * 60; i++) { t += 1 / 60; U.uTime.value = t; M.update(1 / 60, t); } r.render(sc, cam); }; step(end); window.ready = true;
+  if (q.has('run')) r.setAnimationLoop(() => step(1 / 60));
+} catch (e) { console.error(e.stack || e); window.ready = true; }
+</script>

@@ -1,0 +1,6 @@
+<!DOCTYPE html><meta charset=utf-8><link rel="stylesheet" href="/docs/style.css">
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"}}</script>
+<canvas id="view"></canvas><div id="ui"></div><div id="fail" hidden><p></p></div>
+<script>window.P=[];const G=WebGL2RenderingContext.prototype,L=G.linkProgram,S=G.shaderSource;S&&(G.shaderSource=function(s,t){s._t=t;S.call(this,s,t)});
+G.linkProgram=function(p){const t=performance.now();L.call(this,p);const ok=this.getProgramParameter(p,this.LINK_STATUS);const f=this.getAttachedShaders(p).map(s=>s._t).sort((a,b)=>/gl_Position/.test(a)?1:-1)[0];P.push([Math.round(performance.now()-t),f.length,(f.match(/#define SHADER_NAME \w+/)||[''])[0].slice(20)+' '+(f.match(/#define (KIND|DETAIL|MODE)\s*\d+/)||[''])[0], (f.match(/uniform \w+ (u[A-Z]\w*|u\w+)/g)||[]).slice(0,60).map(x=>x.split(' ')[2]).join(',').slice(0,170)])}</script>
+<script type="module" src="/docs/js/main.js"></script>

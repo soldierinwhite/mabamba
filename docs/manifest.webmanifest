@@ -1,0 +1,20 @@
+{
+  "name": "Mabamba photo safari",
+  "short_name": "Mabamba",
+  "description": "Paddle a canoe through a papyrus swamp in Uganda and photograph twelve wild animals, from hippos to a hidden shoebill.",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
+  "orientation": "landscape",
+  "background_color": "#10251b",
+  "theme_color": "#10251b",
+  "lang": "en",
+  "categories": ["games"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
