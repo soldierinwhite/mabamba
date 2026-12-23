@@ -16,6 +16,8 @@ Everything you see and hear is made by code while the game loads: the animals, t
 
 Splashing scares the shy animals, so go slowly. Your guide, Nakato, gives hints. The trip saves itself in your browser after every photo.
 
+The **Trips** page in the notebook starts a new game and saves, loads and deletes trips. It can also save a trip to a file, so you can carry on with it on another device.
+
 | | Keyboard and mouse | Touch |
 |---|---|---|
 | Paddle and steer | W A S D | Left pad |

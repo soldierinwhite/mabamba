@@ -5,6 +5,7 @@ import * as layout from './layout.js';
 import { SPECIES, byId, lower } from './species.js';
 import { createPhotographer } from './photo.js';
 import { createApp } from './app.js';
+import { shelf, clean, toFile, fromFile } from './trips.js';
 
 const Q = new URLSearchParams(location.search), DEV = Q.has('dev'); // ?dev&hour=8&cam=x,y,z,tx,ty,tz&fov=40&only=render,flora&q=2
 const only = Q.get('only')?.split(','), KEY = 'mabamba.v1';
@@ -36,7 +37,7 @@ const store = {
 const saved = store.read(); if (!(Number.isFinite(saved.pos?.x) && Number.isFinite(saved.pos?.z) && Number.isFinite(saved.pos?.heading))) saved.pos = null;
 const calm = matchMedia('(prefers-reduced-motion: reduce)'), fingers = () => matchMedia('(pointer: coarse)').matches || !!document.querySelector('.pl-touch');
 function fail(text) { const f = document.getElementById('fail'); f.hidden = false; f.querySelector('p').textContent = text; const b = f.querySelector('button'); b.onclick = () => location.reload(); b.focus(); }
-const game = window.game = { hour: num(saved.hour, 6.4), day: num(saved.day, 1), photos: saved.photos || {}, seen: saved.seen || {}, shots: num(saved.shots, 0), finished: saved.finished || false, mode: 'title', settings: { quality: 'auto', sound: true, ...saved.settings } };
+const game = window.game = { hour: num(saved.hour, 6.4), day: num(saved.day, 1), photos: saved.photos || {}, seen: saved.seen || {}, shots: num(saved.shots, 0), finished: saved.finished || false, kept: !!saved.kept, mode: 'title', settings: { quality: 'auto', sound: true, ...saved.settings } };
 if (Q.has('hour')) game.hour = +Q.get('hour');
 const tick = () => new Promise(r => setTimeout(r, 0));
 
@@ -62,7 +63,7 @@ async function boot() {
   const photo = createPhotographer({ camera, view, animals });
   Object.assign(game, { ui, view, sound, player, photo, scene, camera, layout, THREE });
 
-  const save = () => { game.unsaved = !store.write({ hour: game.hour, day: game.day, photos: game.photos, seen: game.seen, shots: game.shots, finished: game.finished, settings: game.settings, pos: { x: player.pos.x, z: player.pos.z, heading: player.heading } }); };
+  const save = () => { game.unsaved = !store.write({ hour: game.hour, day: game.day, photos: game.photos, seen: game.seen, shots: game.shots, finished: game.finished, kept: game.kept, settings: game.settings, pos: { x: player.pos.x, z: player.pos.z, heading: player.heading } }); };
   const count = () => SPECIES.filter(s => game.photos[s.id]).length;
   // an animal that cannot be loaded, or keeps failing, leaves the list, so the trip can still be finished
   function without(id) { if (only || game.photos[id]) return; const i = SPECIES.findIndex(s => s.id === id); if (i >= 0) { SPECIES.splice(i, 1); ui.drop(id); } }
@@ -98,7 +99,7 @@ async function boot() {
     try { await picture(); } catch (e) { console.error(e.stack || e); } setTimeout(() => shooting = false, 350);
   }
   async function picture() {
-    game.shots++;
+    game.shots++; game.kept = false;
     sound.shutter(); ui.shutter(); const move = photo.shake * 13, { x, y } = photo.smear; let url = view.capture(960, 640); const r = await photo.judge(); /* judge measures before it waits, so the picture and the verdict belong together */ // pixels the view moves in a fiftieth of a second
     if (move > 6) url = await blur(url, x * Math.min(move, 36), y * Math.min(move, 36));
     if (r.ok) {
@@ -148,17 +149,34 @@ async function boot() {
   game.fled = name => { if (scared > 0) return; scared = 25; ui.say(name ? `Gone. ${name} heard us. Slower next time.` : 'Gone. Slower next time.'); };
 
   // ---- input wiring ----
-  const app = createApp({ touch: fingers, playing: () => game.mode !== 'title', back: () => { if (game.mode === 'finale') { ui.closeFinale?.(); return true; } if (game.mode === 'journal') { journal(false); return true; } if (player.raised) { player.raise(false); return true; } save(); return false; } });
+  const app = createApp({ touch: fingers, playing: () => game.mode !== 'title', back: () => { if (game.mode === 'title') { const was = ui.reading?.(); ui.journal(false); return !!was; } if (game.mode === 'finale') { ui.closeFinale?.(); return true; } if (game.mode === 'journal') { journal(false); return true; } if (player.raised) { player.raise(false); return true; } save(); return false; } });
   let rest = 0;
   Object.assign(player, { onShutter: shutter, onRaise: up => { if (up) app.arm(); ui.camera(up); sound.ui(up ? 'raise' : 'lower'); if (up) firstLook(); }, onJournal: () => journal(true), onRest: () => { if (!rest && game.mode === 'play' && !player.raised) { rest = 1; ui.say('We sit a while. The swamp changes every hour.'); } }, onHint: () => { const h = hint(); if (h) ui.say(h); } });
-  function journal(open) { if (open && game.mode === 'play') { setMode('journal'); app.arm(); sound.ui('page'); ui.journal(true); } else if (!open && game.mode === 'journal') { ui.journal(false); sound.ui('page'); setMode('play'); if (fresh) { fresh = false; ui.say(WELCOME); } } }
+  function journal(open) { if (open && game.mode === 'play') { setMode('journal'); app.arm(); sound.ui('page'); ui.journal(true); } else if (!open && game.mode === 'title') ui.journal(false); else if (!open && game.mode === 'journal') { ui.journal(false); sound.ui('page'); setMode('play'); if (fresh) { fresh = false; ui.say(WELCOME); } } }
   const WELCOME = 'Webale kujja, welcome. There are twelve animals to photograph. Paddle north along the channel, and I will tell you when we meet the first one.'; let fresh = false;
   Object.assign(ui, { // the UI calls these
     onStart: () => { sound.start(); app.start(); if (!awake) { eager = true; ui.waking(wakeP); return; } setMode('play'); fresh = false; ui.say(count() ? 'Welcome back. The water is still.' : WELCOME); if (complete()) setTimeout(finale, 2500); },
     onJournal: journal, onFinaleClose: () => { setMode('play'); save(); }, onHint: () => player.onHint(), onFinale: () => { if (game.mode === 'journal') { setMode('finale'); ui.finale(); } }, onReload: () => { save(); location.reload(); },
-    onReset: () => { store.clear(); Object.assign(game, { photos: {}, seen: {}, finished: false, shots: 0, day: 1, hour: 6.4 }); game.settings.hints = {}; const s = layout.START; player.pos.set(s.x, 0, s.z); player.heading = s.heading; player.setLook?.(0, 0); player.noise = 0; place = null; quiet = scared = 0; coach = 3; fresh = true; save(); },
     onSetting: (k, x) => { game.settings[k] = x; if (k === 'sound') sound.setMuted(!x); if (k === 'quality') view.setQuality(x === 'auto' ? R.guessQuality() : LEVELS[x]); save(); },
   });
+  // ---- trips: new game, save, load ----
+  const IDS = SPECIES.map(s => s.id), current = () => ({ hour: game.hour, day: game.day, shots: game.shots, finished: game.finished, photos: { ...game.photos }, seen: { ...game.seen }, pos: { x: player.pos.x, z: player.pos.z, heading: player.heading } });
+  function begin(trip) { // put the canoe into this trip, or at the landing at dawn of a new one
+    const n = trip || { photos: {}, seen: {}, finished: false, shots: 0, day: 1, hour: 6.4, pos: null }, s = n.pos || layout.START;
+    store.clear(); Object.assign(game, { photos: n.photos, seen: n.seen, finished: n.finished, shots: n.shots, day: n.day, hour: n.hour, kept: !!trip }); if (!trip) game.settings.hints = {};
+    player.pos.set(s.x, 0, s.z); player.heading = s.heading; player.setLook?.(0, 0); player.noise = 0; place = null; quiet = scared = rest = 0; coach = 3; late = 0; fresh = !trip; save(); ui.renew(!trip);
+    ui.journal(false); if (game.mode === 'title') { ui.onStart(); return; } setMode('play'); ui.say(trip ? 'Welcome back. The water is still.' : WELCOME); fresh = false; if (complete()) setTimeout(finale, 2500);
+  }
+  // Leaving a trip puts it on the shelf first. If that fails, the caller must ask before anything is lost.
+  async function leave(force) { if (force || game.kept || !count()) return; try { await shelf.add(current()); game.kept = true; } catch (e) { console.warn('trip not kept', e); throw Object.assign(new Error('unsaved'), { unsaved: true }); } }
+  ui.trips = {
+    list: () => shelf.list(), remove: id => shelf.remove(id),
+    async save() { await shelf.add(current()); game.kept = true; save(); },
+    async fresh(force) { await leave(force); begin(null); },
+    async load(id, force) { const t = clean(await shelf.get(id), IDS); await leave(force); begin(t); },
+    async file(id) { return toFile(await shelf.get(id)); },
+    async open(file) { await shelf.add(await fromFile(file, IDS)); }, // a file goes onto the shelf; loading it is a separate step
+  };
   addEventListener('visibilitychange', () => document.hidden && save()); addEventListener('pagehide', save);
   window.claude?.hot?.snapshot?.(() => { save(); return {}; });
 

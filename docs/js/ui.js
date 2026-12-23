@@ -109,6 +109,7 @@ export function createUI({ root, species, layout, game }) {
   const call = (n, ...a) => ui[n]?.(...a);
   const dl = { api: null }; // the host page may offer downloads
   (async () => { try { const d = await window.claude?.use?.('downloads'); if (d && typeof d.save === 'function') dl.api = d; } catch {} })();
+  if (window.top === window) dl.api = { async save({ filename, data }) { const a = el('a', { href: URL.createObjectURL(data), download: filename }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); } }; // on its own page: an ordinary download
 
   // ==== loading ====
   const load = (() => {
@@ -237,10 +238,7 @@ export function createUI({ root, species, layout, game }) {
     const draw = () => note.replaceChildren(...(game.settings.quality === quality0 ? [] : ['Takes full effect after a reload. ', el('button.txt', { type: 'button', onclick: () => call('onReload') }, 'Reload now')]));
     box.addEventListener('click', e => { if (!note.contains(e.target)) draw(); }); draw(); box.append(note); return box;
   }
-  function startOver(done) { // inline confirm, no dialogs
-    const box = el('.over'), ask = () => { box.replaceChildren(el('span', {}, 'Erase all photos and begin again?'), el('button.txt.danger', { type: 'button', onclick: () => { call('onReset'); for (const k in used) delete used[k]; travelled = 0; look0 = null; hintKey = ''; lastNew = null; drawMarks(); done(); } }, 'Erase'), el('button.txt', { type: 'button', onclick: () => { idle(); box.firstChild.focus(); } }, 'Keep them')); box.lastChild.focus(); };
-    const idle = () => box.replaceChildren(el('button.txt', { type: 'button', onclick: ask }, 'Start over')); idle(); return box;
-  }
+  function renew(hints) { sel = null; lastNew = null; travelled = 0; look0 = null; hintKey = ''; if (hints) for (const k in used) delete used[k]; queue.length = 0; if (talking) hush(); dismiss(); drawMarks(); } // another trip: forget what belonged to the last one
   const settings = () => [qualitySetting(), choice('Sound', 'sound', [[true, 'On'], [false, 'Off']])];
 
   // ==== title: the side of the canoe, name painted on the planks ====
@@ -250,7 +248,7 @@ export function createUI({ root, species, layout, game }) {
     if (!show) { if (titleBox) { const b = titleBox; titleBox = null; titleSize?.disconnect(); b.classList.add('gone'); b.inert = true; setTimeout(() => b.remove(), calm.matches ? 50 : 1100); } return; }
     titleBox?.remove(); titleSize?.disconnect(); const n = have(), started = n > 0 || game.shots > 0, cv = el('canvas', { 'aria-hidden': 'true' }), h1 = el('h1', {}, 'Mabamba');
     const go = el('button.go', { type: 'button', onclick: () => { document.activeElement?.blur(); call('onStart'); } }, goText = started ? 'Continue' : 'Start');
-    goBtn = go; const hull = el('.hull', {}, cv, el('.hull-in', {}, el('.left', {}, h1, el('p.sub', {}, 'A photo safari by canoe'), el('.act', {}, go, started && el('.prog', {}, el('p', {}, `Day ${game.day}, ${n} of ${species.length} animals`), startOver(() => { title(true); })))),
+    goBtn = go; const hull = el('.hull', {}, cv, el('.hull-in', {}, el('.left', {}, h1, el('p.sub', {}, 'A photo safari by canoe'), el('.act', {}, go, el('.prog', {}, started && el('p', {}, `Day ${game.day}, ${n} of ${species.length} animals`), el('.pick', {}, started && el('button.txt', { type: 'button', onclick: e => leaveBy(e.currentTarget.closest('.prog'), f => ui.trips.fresh(f)) }, 'New game'), el('button.txt', { type: 'button', onclick: () => { page = 'trips'; journal(true, true); } }, 'Load a trip'))))),
       el('.right', {}, el('ul.controls', {}, KEYS().slice(0, fingers() ? 4 : 5).map(keyRow)), el('.opts', {}, settings()))));
     titleBox = el('section.title', { 'aria-label': 'Mabamba, a photo safari by canoe' }, hull); root.append(titleBox);
     let queued = 0; const draw = () => { queued = 0; if (hull.isConnected) paintHull(cv, hull, h1); }, later = () => { if (!queued) queued = requestAnimationFrame(draw); };
@@ -259,10 +257,10 @@ export function createUI({ root, species, layout, game }) {
 
   // ==== the notebook ====
   let jr = null, openedAt = 0, page = 'animals', sel = null, mapBase = null;
-  function journal(open) {
+  function journal(open, only) { // only: just the trips, over the title
     if (!open) { if (jr) { const b = jr.box; jr = null; b.classList.add('gone'); b.inert = true; setTimeout(() => b.remove(), calm.matches ? 20 : 260); document.activeElement?.blur(); } return; }
-    did('journal'); if (document.pointerLockElement) document.exitPointerLock(); openedAt = performance.now(); if (jr) jr.box.remove();
-    const pages = [['animals', 'Animals'], ['map', 'Map'], ['help', ['Controls', el('span', {}, ' and settings')]]], body = el('.pages');
+    if (!only) did('journal'); if (document.pointerLockElement) document.exitPointerLock(); openedAt = performance.now(); if (jr) jr.box.remove();
+    const pages = only ? [['trips', 'Trips']] : [['animals', 'Animals'], ['map', 'Map'], ['trips', 'Trips'], ['help', ['Controls', el('span', {}, ' and settings')]]], body = el('.pages');
     const tabs = el('nav.tabs', { 'aria-label': 'Notebook pages' }, pages.map(([id, t]) => el('button', { type: 'button', onclick: () => turn(id, true) }, t)));
     const box = el('section.journal', { role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Field notebook', onclick: e => { if (e.target === box) shut(); } }, el('.cover', {}, tabs, el('button.x', { type: 'button', 'aria-label': 'Close the notebook', onclick: shut }, icon('close')), body));
     jr = { box, body, tabs, pages }; root.append(box); sel = sel && byId[sel] ? sel : species[0].id; if (lastNew) { sel = lastNew; lastNew = null; } turn(page); (body.querySelector('[aria-current=true]') || tabs.children[pages.findIndex(p => p[0] === page)]).focus({ preventScroll: true });
@@ -271,7 +269,7 @@ export function createUI({ root, species, layout, game }) {
   const shut = () => call('onJournal', false);
   function turn(id, anim) {
     page = id; jr.pages.forEach(([p], i) => { const b = jr.tabs.children[i]; if (p === id) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
-    jr.body.className = `pages p-${id}`; jr.body.replaceChildren(...{ animals: animalsPage, map: mapPage, help: helpPage }[id]()); jr.body.scrollTop = 0; if (id === 'map') placeMap(); if (anim) flash(jr.body, 'turn');
+    jr.body.className = `pages p-${id}`; jr.body.replaceChildren(...{ animals: animalsPage, map: mapPage, help: helpPage, trips: tripsPage }[id]()); jr.body.scrollTop = 0; if (id === 'map') placeMap(); if (anim) flash(jr.body, 'turn');
   }
   const tape = () => [el('i.tape.a'), el('i.tape.b')];
   function animalsPage() {
@@ -316,13 +314,42 @@ export function createUI({ root, species, layout, game }) {
   }
   withFont('700 16px Kalam', 'Lily', () => { mapBase = null; if (jr && page === 'map') placeMap(); });
 
+  // ---- trips ----
+  // run a step that leaves the current trip; if that trip could not be kept, ask first
+  async function leaveBy(box, go) {
+    const old = [...box.childNodes], back = () => box.replaceChildren(...old); for (const b of box.querySelectorAll('button')) b.disabled = true;
+    try { await go(false); } catch (e) { const ask = e.unsaved, stay = el('button.txt', { type: 'button', onclick: back }, ask ? 'Stay on this trip' : 'Back');
+      box.replaceChildren(el('.over', {}, el('span', { role: 'alert' }, ask ? 'This browser could not keep your current trip. Go on and lose its photos?' : 'That trip could not be opened.'), ask && el('button.txt.danger', { type: 'button', onclick: () => go(true).catch(back) }, 'Lose them'), stay)); stay.focus(); }
+    for (const b of old.flatMap(n => [...(n.querySelectorAll?.('button') || [])])) b.disabled = false;
+  }
+  const when = t => new Date(t).toLocaleString('en-GB', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
+  function tripsPage() {
+    const n = have(), playing = game.mode !== 'title', status = el('p.note', { role: 'status' }), list = el('ul.trips'), tell = t => { status.textContent = t; };
+    const pick = el('input', { type: 'file', accept: '.json,application/json', hidden: true, onchange: async () => { const f = pick.files[0]; pick.value = ''; if (!f) return; try { await ui.trips.open(f); await draw(); tell('Added to your saved trips. Press Load to play it.'); } catch { tell('That file is not a Mabamba trip, or there was no room for it.'); } } });
+    const working = async (b, job, ok, bad) => { b.disabled = true; try { await job(); await draw(); tell(ok); } catch (e) { console.warn(e); tell(bad); } b.disabled = false; };
+    function row(c) {
+      const acts = el('.acts'), label = `Day ${c.day}, ${c.count} of ${species.length} animals`;
+      const idle = () => acts.replaceChildren(el('button.paint.small', { type: 'button', 'aria-label': `Load the trip: ${label}`, onclick: () => leaveBy(acts, f => ui.trips.load(c.id, f)) }, 'Load'),
+        ...(dl.api ? [el('button.txt', { type: 'button', onclick: async e => { const b = e.currentTarget; b.disabled = true; try { await dl.api.save({ filename: `mabamba-day-${c.day}-${c.count}-animals.json`, data: await ui.trips.file(c.id) }); tell('Saved to a file. Open it on another device with Load from a file.'); } catch { tell('The file was not saved.'); } b.disabled = false; } }, 'Save to a file')] : []),
+        el('button.txt', { type: 'button', onclick: () => { acts.replaceChildren(el('button.txt.danger', { type: 'button', onclick: e => working(e.currentTarget, () => ui.trips.remove(c.id), 'Trip deleted.', 'It could not be deleted.') }, 'Delete for good'), el('button.txt', { type: 'button', onclick: () => { idle(); acts.lastChild.focus(); } }, 'Keep it')); acts.lastChild.focus(); } }, 'Delete')); idle();
+      return el('li', {}, c.cover ? el('img', { src: c.cover, alt: '' }) : el('span.blank', {}, sil('shoebill', '', true)), el('div', {}, el('b', {}, label), el('small', {}, `${c.stars} ${c.stars === 1 ? 'star' : 'stars'}. Saved ${when(c.at)}`), acts));
+    }
+    async function draw() { try { const all = await ui.trips.list(); list.replaceChildren(...(all.length ? all.map(row) : [el('li.none', {}, 'Nothing saved yet. Trips you save, and trips you leave for a new game, are kept here.')])); } catch { list.replaceChildren(el('li.none', {}, 'This browser does not let the game keep saved trips.')); } }
+    draw(); const left = el('.now');
+    if (playing || n) left.append(el('p', {}, `Day ${game.day}, ${clock(game.hour)}. ${n} of ${species.length} animals in the notebook.`), el('.tools', {}, el('button.paint', { type: 'button', onclick: e => working(e.currentTarget, () => ui.trips.save(), 'Trip saved.', 'This browser could not save the trip.') }, 'Save this trip'), el('button.paint.small', { type: 'button', onclick: () => leaveBy(left, f => ui.trips.fresh(f)) }, 'New game')));
+    else left.append(el('p', {}, 'No trip under way.'));
+    return [el('.page', {}, el('h2', {}, 'This trip'), left, status, el('p.hand', {}, 'The game remembers where you are by itself. Save a trip to come back to this very moment. A new game keeps the old trip for you.'),
+      el('h3', {}, 'From another device'), el('p', {}, 'Save a trip to a file there, then open that file here.'), el('button.paint.small', { type: 'button', onclick: () => pick.click() }, 'Load from a file'), pick),
+      el('.page', {}, el('h2', {}, 'Saved trips'), list)];
+  }
+
   // ---- controls and settings ----
   function helpPage() {
     return [el('.page', {}, el('h2', {}, 'In the canoe'), el('ul.controls.paper', {}, KEYS().map(keyRow)), el('p.hand', {}, 'Go slowly near animals. Every splash carries over the water.'),
       el('.doodle', { 'aria-hidden': 'true' }, [3, 8, 5, 12, 6, 9, 4].map((n, i) => { const u = svg(umbel(n + 20), '', '0 0 100 200'); u.style.height = `${60 + n * 3.4}%`; return u; }), svg(CANOE, 'boat', '0 0 224 100'))),
       el('.page', {}, el('h2', {}, 'Settings'), settings(), game.unsaved && el('p.note', {}, 'This browser does not let the game store anything, so this trip ends when you close the page.'),
         el('h3', {}, 'What makes a good picture'), el('p.hand', {}, 'Fill the frame, wait for a sharp focus, keep the reeds out of the way and catch the face. A special moment lifts any picture.'),
-        el('h3', {}, 'This trip'), el('p', {}, `Day ${game.day}, ${clock(game.hour)}. ${game.shots} ${game.shots === 1 ? 'picture' : 'pictures'} taken, ${have()} of ${species.length} animals in the notebook.`), startOver(() => { sel = null; journal(true); }))];
+        el('h3', {}, 'This trip'), el('p', {}, `Day ${game.day}, ${clock(game.hour)}. ${game.shots} ${game.shots === 1 ? 'picture' : 'pictures'} taken, ${have()} of ${species.length} animals in the notebook.`), el('button.txt', { type: 'button', onclick: () => turn('trips', true) }, 'New game, save or load'))];
   }
 
   // ==== finale: the contact sheet ====
@@ -359,7 +386,7 @@ export function createUI({ root, species, layout, game }) {
   // ==== mode and keyboard ====
   let mode = 'boot';
   function setMode(m) {
-    mode = m; root.dataset.mode = m; hudBox.hidden = m !== 'play'; if (m !== 'title') title(false); if (m !== 'journal' && jr) journal(false); if (m !== 'play') { if (camUp) camera(false); dismiss(); if (talking) hush(); }
+    mode = m; root.dataset.mode = m; if (page === 'trips') page = 'animals'; hudBox.hidden = m !== 'play'; if (m !== 'title') title(false); if (m !== 'journal' && jr) journal(false); if (m !== 'play') { if (camUp) camera(false); dismiss(); if (talking) hush(); }
     if (m === 'finale') queue.length = 0; if (m === 'dev') { load(1); root.querySelector('.loading')?.remove(); } if (m === 'play') { drawMarks(); drawHints(); setTimeout(next, 500); }
   }
   function step(dir) { // arrow keys: jump to the nearest control in that direction
@@ -380,7 +407,7 @@ export function createUI({ root, species, layout, game }) {
   touch.addEventListener?.('change', () => { hintKey = ''; hintBox.replaceChildren(); drawHints(); });
 
   function drop(id) { marks[id]?.remove(); delete marks[id]; if (sel === id) sel = null; drawMarks(); }
-  return Object.assign(ui, { drop, loading: load, title, waking, mode: setMode, hud, camera, warm, shutter() { flash(blades, 'go'); }, photo(r) { if (r.isNew) lastNew = r.species.id; photo(r); }, miss, say, place, journal, newDay, finale, closeFinale: () => fin?.close() });
+  return Object.assign(ui, { drop, loading: load, title, waking, mode: setMode, hud, camera, warm, shutter() { flash(blades, 'go'); }, photo(r) { if (r.isNew) lastNew = r.species.id; photo(r); }, miss, say, place, journal, newDay, finale, closeFinale: () => fin?.close(), renew, reading: () => !!jr });
 }
 
 // ---- painted canoe side ----
