@@ -409,3 +409,6 @@ kbd{font:600 14px/1 var(--text);min-width:26px;height:26px;padding:0 7px;display
   #ui .place.arrive{animation:hold 5s steps(1) both!important}
   @keyframes hold{0%{opacity:1}100%{opacity:0}}
 }
+
+/* short phone screens: keep the hints clear of the paddle pad */
+@media (max-height:430px) and (orientation:landscape){#ui:has(.pl-touch) .hints{gap:4px;font-size:13px}#ui:has(.pl-touch) .hints li:nth-child(n+4){display:none}}
