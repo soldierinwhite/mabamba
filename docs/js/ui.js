@@ -109,7 +109,8 @@ export function createUI({ root, species, layout, game }) {
   const call = (n, ...a) => ui[n]?.(...a);
   const dl = { api: null }; // the host page may offer downloads
   (async () => { try { const d = await window.claude?.use?.('downloads'); if (d && typeof d.save === 'function') dl.api = d; } catch {} })();
-  if (window.top === window) dl.api = { async save({ filename, data }) { const a = el('a', { href: URL.createObjectURL(data), download: filename }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); } }; // on its own page: an ordinary download
+  const toApp = ({ filename, data }) => new Promise((ok, no) => { const r = new FileReader(); r.onerror = no; r.onload = () => { window.onMabambaSaved = y => { window.onMabambaSaved = null; y ? ok() : no(new Error('not saved')); }; window.MabambaApp.save(filename, data.type || 'application/octet-stream', r.result.split(',')[1]); }; r.readAsDataURL(data); }); // the Android app asks the player where to put the file
+  if (window.top === window) dl.api = { async save({ filename, data }) { if (window.MabambaApp) return toApp({ filename, data }); const a = el('a', { href: URL.createObjectURL(data), download: filename }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); } }; // on its own page: an ordinary download
 
   // ==== loading ====
   const load = (() => {

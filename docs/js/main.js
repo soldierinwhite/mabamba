@@ -149,7 +149,7 @@ async function boot() {
   game.fled = name => { if (scared > 0) return; scared = 25; ui.say(name ? `Gone. ${name} heard us. Slower next time.` : 'Gone. Slower next time.'); };
 
   // ---- input wiring ----
-  const app = createApp({ touch: fingers, playing: () => game.mode !== 'title', back: () => { if (game.mode === 'title') { const was = ui.reading?.(); ui.journal(false); return !!was; } if (game.mode === 'finale') { ui.closeFinale?.(); return true; } if (game.mode === 'journal') { journal(false); return true; } if (player.raised) { player.raise(false); return true; } save(); return false; } });
+  const app = createApp({ touch: fingers, back: () => { if (game.mode === 'title') { const was = ui.reading?.(); ui.journal(false); return !!was; } if (game.mode === 'finale') { ui.closeFinale?.(); return true; } if (game.mode === 'journal') { journal(false); return true; } if (player.raised) { player.raise(false); return true; } save(); return false; } });
   let rest = 0;
   Object.assign(player, { onShutter: shutter, onRaise: up => { if (up) app.arm(); ui.camera(up); sound.ui(up ? 'raise' : 'lower'); if (up) firstLook(); }, onJournal: () => journal(true), onRest: () => { if (!rest && game.mode === 'play' && !player.raised) { rest = 1; ui.say('We sit a while. The swamp changes every hour.'); } }, onHint: () => { const h = hint(); if (h) ui.say(h); } });
   function journal(open) { if (open && game.mode === 'play') { setMode('journal'); app.arm(); sound.ui('page'); ui.journal(true); } else if (!open && game.mode === 'title') ui.journal(false); else if (!open && game.mode === 'journal') { ui.journal(false); sound.ui('page'); setMode('play'); if (fresh) { fresh = false; ui.say(WELCOME); } } }

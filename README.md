@@ -33,6 +33,8 @@ The **Trips** page in the notebook starts a new game and saves, loads and delete
 
 Open the game in Chrome, then choose **Add to Home screen** or **Install app** in Chrome's menu. It then opens full screen from its own icon. After it has loaded once, it also starts without a connection.
 
+For a tablet without a browser there is also a small app, in `android/`, that opens the game and nothing else. With the Android SDK and a JDK installed, `python android/build.py` builds it. It needs the internet the first time it opens.
+
 It needs WebGL 2 and Chrome 89 or newer. Picture quality is chosen for you and adjusts if the device struggles. You can change it on the title screen.
 
 ## Running it yourself

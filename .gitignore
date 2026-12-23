@@ -5,3 +5,7 @@ tools/sheet.html
 tools/_*
 __pycache__/
 .claude/
+android/out/
+*.keystore
+*.keystore.*
+*.idsig
