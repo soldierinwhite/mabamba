@@ -7,8 +7,10 @@ export function createApp({ touch, back }) {
   async function stayAwake() { if (window.MabambaApp) { window.MabambaApp.awake(begun); return; } if (lamp || !begun || document.hidden || !navigator.wakeLock) return; try { lamp = await navigator.wakeLock.request('screen'); lamp.addEventListener('release', () => { lamp = null; }); } catch {} }
   document.addEventListener('visibilitychange', stayAwake);
   // Back lowers the camera or closes the notebook. With nothing left to close, it leaves the game as usual.
-  const arm = () => { if (!armed && !framed && touch()) { armed = true; history.pushState({ canoe: 1 }, ''); } };
-  if (!framed) addEventListener('popstate', () => { armed = false; if (back()) arm(); });
+  // The small Android app asks for that itself. A browser needs an entry in its history to come back from, and skips one that was not added by a touch.
+  const asks = !!window.MabambaApp?.asksBack; if (asks) window.mabambaBack = () => !!back();
+  const arm = () => { if (!armed && !framed && !asks && touch()) { armed = true; history.pushState({ canoe: 1 }, ''); } };
+  if (!framed) addEventListener('popstate', () => { armed = false; if (back()) addEventListener('pointerup', arm, { once: true }); });
   if (!framed && navigator.serviceWorker && isSecureContext) quiet(navigator.serviceWorker.register('sw.js'));
   return {
     arm,

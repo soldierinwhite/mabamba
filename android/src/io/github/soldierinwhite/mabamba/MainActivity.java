@@ -81,6 +81,8 @@ public class MainActivity extends Activity {
                 catch (Exception e) { saving = null; saved(false); }
             });
         }
+        /** Tells the page that Back comes to it as a question, so it need not add to the history. */
+        @JavascriptInterface public boolean asksBack() { return true; }
         @JavascriptInterface public void awake(boolean on) {
             runOnUiThread(() -> { if (on) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); });
         }
@@ -100,7 +102,7 @@ public class MainActivity extends Activity {
     }
 
     // The page answers Back itself while there is something to close: it lowers the camera or shuts the notebook.
-    @SuppressWarnings("deprecation") @Override public void onBackPressed() { if (web != null && web.canGoBack()) web.goBack(); else moveTaskToBack(true); }
+    @SuppressWarnings("deprecation") @Override public void onBackPressed() { if (web == null) moveTaskToBack(true); else web.evaluateJavascript("!!(window.mabambaBack && mabambaBack())", shut -> { if (!"true".equals(shut)) moveTaskToBack(true); }); }
 
     @SuppressWarnings("deprecation") private void hideBars() {
         if (Build.VERSION.SDK_INT >= 30) {
