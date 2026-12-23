@@ -1,6 +1,7 @@
 // The ground and the lake bed: one adaptive mesh in chunks, with a procedural material that knows peat, mud, meadow, forest floor and landing.
 import * as THREE from 'three';
-import { smooth, lerp } from '../shared.js';
+import { U, smooth, lerp } from '../shared.js';
+import { LEAN } from '../render/fog.js';
 import { groundTexture } from './tex.js';
 
 export function createGround(layout, level) {
@@ -38,6 +39,10 @@ float deep=smoothstep(-.05,-.9,vW.y); c=mix(c,mix(vec3(.012,.012,.005),vec3(.034
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=gR;')
       .replace('#include <normal_fragment_maps>', 'normal=normalize(normal+(viewMatrix*vec4(gN.x,0.,gN.y,0.)).xyz);')
       .replace('#include <aomap_fragment>', 'float gk=mix(.38,1.,clamp(vZ.x+vZ.y+vZ.w+vC+vZ.z*.55,0.,1.))*gA; reflectedLight.indirectDiffuse*=gk; reflectedLight.indirectSpecular*=gk*gk; if(vW.y<-.03) reflectedLight.directSpecular=reflectedLight.indirectSpecular=vec3(0.);');
+    if (LEAN.on) { // the deep lake bed is all but black under brown water: one colour will do
+      s.uniforms.uSunColor = U.uSunColor; s.uniforms.uSunDir = U.uSunDir;
+      s.fragmentShader = s.fragmentShader.replace('void main() {', 'uniform vec3 uSunColor,uSunDir;\nvoid main() {\nif(vW.y<-.4){ gl_FragColor=vec4(vec3(.013,.012,.005)*(skyLight(vec3(0.,1.,0.),fogDensity)*fogDensity[12].w+uSunColor*max(uSunDir.y,0.)*RECIPROCAL_PI),1.); return; }');
+    }
   };
   mat.customProgramCacheKey = () => 'floraGround';
   const group = new THREE.Group(); group.name = 'ground'; let tris = 0;

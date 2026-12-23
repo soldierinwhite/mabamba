@@ -3,6 +3,7 @@
 // transparent objects and resolves the opaque picture just before that, for refraction -> post.
 import * as THREE from 'three';
 import { FOG } from './render/fog.js';            // must stay first: patches the shader chunks
+export { lean } from './render/fog.js';
 import { U, quality } from './shared.js';
 import { P, palette } from './render/palette.js';
 import { createSky } from './render/sky.js';
@@ -26,7 +27,7 @@ const CFG = [
   { dpr: 1.25, ms: 4, sm: 1536, box: 30, refl: .40, far: 130, every: 2 },
   { dpr: 1.5, ms: 4, sm: 2048, box: 34, refl: .5, far: 200, every: 1 },
 ];
-const STEPS = [[1, 0], [.87, 0], [.75, 0], [.66, 1], [.6, 2]]; // render scale, dropped features (1 shafts, 2 slower shadow and reflection)
+const STEPS = [[1, 0, 1], [.87, 0, 1], [.75, 0, .9], [.66, 1, .8], [.6, 2, .75]]; // render scale, dropped features (1 shafts, 2 slower shadow and reflection), scale of the canvas itself on low
 
 export function createView({ canvas, scene, camera }) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance' });
@@ -60,7 +61,7 @@ export function createView({ canvas, scene, camera }) {
     main.depthTexture = new THREE.DepthTexture(W, H, THREE.UnsignedIntType);
     post.resize(W, H); water.resize(W * cfg.refl, H * cfg.refl); frame = 0;
   }
-  const resize = (w = vw, h = vh) => { vw = Math.max(1, w); vh = Math.max(1, h); renderer.setPixelRatio(Math.min(devicePixelRatio || 1, cfg.dpr)); renderer.setSize(vw, vh, false); const c = renderer.domElement, s = STEPS[step][0]; size(c.width * s, c.height * s); };
+  const resize = (w = vw, h = vh) => { vw = Math.max(1, w); vh = Math.max(1, h); const k = level ? 1 : STEPS[step][2]; renderer.setPixelRatio(Math.min(devicePixelRatio || 1, cfg.dpr) * k); renderer.setSize(vw, vh, false); const c = renderer.domElement, s = STEPS[step][0] / k; size(c.width * s, c.height * s); };
 
   const lx = new THREE.Vector3(), ly = new THREE.Vector3(), c = new THREE.Vector3(), fwd = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
   function placeSun() { // the box leans ahead of the camera and moves in whole texels, so shadow edges never crawl
@@ -71,8 +72,8 @@ export function createView({ canvas, scene, camera }) {
   let litHour = -9;
   function setHour(h) {
     hour = h; palette(h); U.uSunDir.value.copy(P.lightDir); U.uSunColor.value.copy(P.sun); U.uNight.value = P.night; U.uSkyColor.value.copy(P.mid).lerp(P.zen, .4).lerp(P.hor, .25).multiplyScalar(P.env);
-    if (Math.abs(h - litHour) > .004) { litHour = h; sun.color.copy(P.sun); sun.intensity = 1; hemi.color.copy(P.mid).lerp(P.zen, .6); hemi.groundColor.copy(P.hor).multiplyScalar(.2); hemi.intensity = .55; } // the light creeps in small steps
-    scene.environmentIntensity = P.env; scene.fog.color.copy(P.hor);
+    if (Math.abs(h - litHour) > .004) { litHour = h; sun.color.copy(P.sun); sun.intensity = 1; hemi.color.copy(P.mid).lerp(P.zen, .6); hemi.groundColor.copy(P.hor).multiplyScalar(.2); hemi.intensity = .55; FOG.set([hemi.color.r * .55, hemi.color.g * .55, hemi.color.b * .55, 0, hemi.groundColor.r * .55, hemi.groundColor.g * .55, hemi.groundColor.b * .55, 0], 48); } // the light creeps in small steps
+    scene.environmentIntensity = FOG[51] = P.env; scene.fog.color.copy(P.hor);
     FOG.set([P.glowDir.x, P.glowDir.y, P.glowDir.z, clock, P.hor.r, P.hor.g, P.hor.b, P.haze * (1 - .6 * clearAir), P.glow.r, P.glow.g, P.glow.b, 1 / 28, P.mist.r, P.mist.g, P.mist.b, P.md * (1 - .86 * clearAir), P.mh, P.bank, 26, P.mg, U.uWind.value.x * clock * .22, U.uWind.value.y * clock * .22, 0, 0]);
   }
   function drawScene(dt) {
@@ -119,6 +120,7 @@ export function createView({ canvas, scene, camera }) {
     if (d < 0) { if (step < STEPS.length - 1) { if (regret > 0) ceiling = step + 1; step++; resize(); } else if (level > 0) { step = 1; ceiling = 0; build(level - 1); resize(); setHour(hour); } regret = 0; } // a step up that failed is not tried again
     else if (step > ceiling) { step--; regret = 1; resize(); return true; }
   }
+  if (!quality.level && matchMedia?.('(pointer: coarse)').matches) step = 2; // tablets start modestly and climb if they can
   build(quality.level); resize();
 
   // ---- start-up: shaders compile in parallel in the background while the rest of the world is being built ----

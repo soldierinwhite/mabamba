@@ -48,7 +48,7 @@ async function boot() {
   await step(.03, 'Loading the light');
   const canvas = document.getElementById('view'), scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, .05, 1400); camera.layers.enable(1); scene.add(camera);
   const R = await import('./render.js');
-  quality.level = Q.has('q') ? clamp(+Q.get('q') | 0, 0, 2) : LEVELS[game.settings.quality] ?? R.guessQuality();
+  quality.level = Q.has('q') ? clamp(+Q.get('q') | 0, 0, 2) : LEVELS[game.settings.quality] ?? R.guessQuality(); if (!quality.level) R.lean();
   const view = R.createView({ canvas, scene, camera }); let dead = false; addEventListener('gl-lost', () => { dead = true; });
   const refit = () => { camera.aspect = Math.max(1, innerWidth) / Math.max(1, innerHeight); camera.updateProjectionMatrix(); view.resize(innerWidth, innerHeight); }; addEventListener('resize', refit); refit(); // from the start: windows change size while loading too
   view.setHour(game.hour); const lit = view.open();
@@ -67,7 +67,10 @@ async function boot() {
   const count = () => SPECIES.filter(s => game.photos[s.id]).length;
   // an animal that cannot be loaded, or keeps failing, leaves the list, so the trip can still be finished
   function without(id) { if (only || game.photos[id]) return; const i = SPECIES.findIndex(s => s.id === id); if (i >= 0) { SPECIES.splice(i, 1); ui.drop(id); } }
-  const lost = () => { if (game.lost) return; game.lost = true; save(); view.renderer.setAnimationLoop(null); if (document.pointerLockElement) document.exitPointerLock(); fail(`The graphics card stopped drawing the picture. ${game.unsaved ? '' : 'Your photos are safe. '}Reload the page to carry on.`); };
+  const lost = () => { if (game.lost) return; game.lost = true; save(); view.renderer.setAnimationLoop(null); if (document.pointerLockElement) document.exitPointerLock();
+    // mostly a passing hiccup of the driver: start again by itself, but not over and over
+    try { const k = 'mabamba.lost', ago = Date.now() - (+sessionStorage.getItem(k) || 0); if (!game.unsaved && ago > 12e4) { sessionStorage.setItem(k, Date.now()); location.reload(); return; } } catch {}
+    fail(`The graphics card stopped drawing the picture. ${game.unsaved ? '' : 'Your photos are safe. '}Reload the page to carry on.`); };
   addEventListener('gl-lost', lost); if (dead) return lost();
   const setMode = m => { game.mode = m; player.setEnabled(m === 'play'); ui.mode(m); };
 
@@ -187,6 +190,12 @@ async function boot() {
   function run(o, list, dt) { // one broken module must not stop the canoe: after a second of errors it is taken out
     try { o.update(dt, t, env); } catch (e) { const n = (faults.get(o) || 0) + 1; faults.set(o, n); if (n === 1) console.error(o.id || 'world', e.stack || e); if (n < 60) return; list.splice(list.indexOf(o), 1); if (o.group) { scene.remove(o.group); if (!list.some(a => a.id === o.id)) { without(o.id); if (count() && complete()) setTimeout(finale, 1500); } } }
   }
+  // Low quality: an animal that would be a few pixels tall, or is well out of the picture, is not drawn (a longer lens brings it back)
+  const ahead = new THREE.Vector3(), to = new THREE.Vector3();
+  function worth(a, d) {
+    if (d < 14) return true; const k = Math.tan(camera.fov * Math.PI / 360); if (a.size * 1.5 / (d * 2 * k) * 800 < 7) return false;
+    return to.copy(a.group.position).sub(camera.position).dot(camera.getWorldDirection(ahead)) > d * Math.cos(Math.min(1.5, Math.atan(k * Math.hypot(1, camera.aspect)) + .25));
+  }
   function frame(dt) {
     t += dt; env.dt = dt; env.t = t; U.uTime.value = t;
     if (game.mode === 'play') { const rate = rest ? .42 * Math.sin(Math.min(1, rest) * Math.PI / 2) : game.hour > 19.4 ? .013 : .0115; game.hour += dt * rate; if (rest) { rest += dt; if (rest > 4) rest = 0; } }
@@ -199,7 +208,7 @@ async function boot() {
     else if (game.mode === 'title') { titleT += calm.matches ? 0 : dt; const a = Math.sin(titleT * .05) * .12; camera.position.set(-3 + a * 9, 1.5 + Math.sin(titleT * .13) * .12, 121); camera.lookAt(2 + a * 14, 2.7, 90); camera.fov = 52; camera.updateProjectionMatrix(); }
     U.uPlayer.value.copy(cam || game.mode === 'title' ? camera.position : player.pos);
     camera.updateMatrixWorld();
-    for (const a of animals) { const d = a.group.position.distanceTo(camera.position); a.dist = d; a.group.visible = d < 190; if (d < 230) run(a, animals, dt); }
+    for (const a of animals) { const d = a.group.position.distanceTo(camera.position); a.dist = d; a.group.visible = d < 190 && (quality.level > 0 || worth(a, d)); if (d < 230) run(a, animals, dt); }
     for (const o of updaters) run(o, updaters, dt);
     photo.update(dt, player.raised && game.mode === 'play');
     view.setLens(player.raised && game.mode === 'play' ? { focus: photo.focus, fov: camera.fov } : null);
@@ -211,10 +220,10 @@ async function boot() {
   let slow = 0, frames = 0, before = 0, stuck = false, steady = 0;
   function pace(ms) {
     if (!awake || stuck || game.settings.quality !== 'auto' || Q.has('q') || document.hidden || ms > 250) return; // a hidden tab comes back with one endless frame
-    if (++frames < 90) return; slow = lerp(slow || ms, ms, .02); if (frames < 330) return; frames = 90;
+    const n = ms / 16.7, goal = quality.level ? 24 : 36; frames += n; if (frames < 90) return; slow = lerp(slow || ms, ms, Math.min(.2, .02 * n)); if (frames < 330) return; frames = 90; // counted in time, so a slow machine is helped as soon as a fast one
     const change = d => { view.adapt(d); frames = 0; slow = 0; steady = 0; };
-    if (before) { const gain = 1 - slow / before; before = 0; if (gain < .08 && slow > 24) { stuck = true; return change(1); } }
-    if (slow > 24) { before = slow; return change(-1); }
+    if (before) { const gain = 1 - slow / before; before = 0; if (gain < .08 && slow > goal) { stuck = true; return change(1); } }
+    if (slow > goal) { before = slow; return change(-1); }
     steady = slow < 17.6 ? steady + 1 : 0; if (slow < 13 || steady > 14) { steady = 0; if (view.adapt(1)) { frames = 0; slow = 0; } }
   }
   game.step = s => { for (let e = s; e > 0; e -= 1 / 30) frame(1 / 30); }; // tests drive time by hand

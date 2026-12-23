@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { U } from '../shared.js';
 import { shore } from '../layout.js';
-import { FOG, FOG_GLSL } from './fog.js';
+import { FN, FOG, FOG_GLSL } from './fog.js';
 import { P } from './palette.js';
 import { pass, draw, target, v } from './pass.js';
 
@@ -14,7 +14,7 @@ function waveTile(renderer, N) {
     float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + 1.), f.x), f.y); }
     void main(){ vec2 s = vec2(0.); for (int i = 0; i < 48; i++) { float p = dot(w[i].xy, vUv) * 6.2831853 + w[i].z; s += normalize(w[i].xy) * w[i].w * (cos(p) + .35 * cos(2. * p + 1.)); }
       s *= .30; gl_FragColor = vec4(s, dot(s, s), n(vUv * 8.) * .65 + n(vUv * 8. * 2.) * .35); }`, { w: v(waves) });
-  const t = target(N, N, { wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, anisotropy: 8 }); draw(renderer, m, t); m.dispose(); return t;
+  const t = target(N, N, { wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, anisotropy: N > 256 ? 8 : 2 }); draw(renderer, m, t); m.dispose(); return t;
 }
 function shoreMap() { // distance to the bank, 0..1 = 0..12 m of open water
   const N = 512, d = new Uint8Array(N * N); for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) d[j * N + i] = Math.max(0, Math.min(255, 32 - shore(i - 255.5, j - 255.5) / 12 * 223));
@@ -22,7 +22,7 @@ function shoreMap() { // distance to the bank, 0..1 = 0..12 m of open water
 }
 
 const FRAG = /* glsl */`
-uniform sampler2D tRefl, tScene, tDepth, tWave, tShore, uSim, uRing; uniform mat4 uReflVP; uniform vec4 uSimC, uRingC, uF[6]; uniform vec2 uRes, uNF; uniform vec3 uSunL, uSunCol, uMurk, uWindV; uniform float uT, uReflPx, uFocal;
+uniform sampler2D tRefl, tScene, tDepth, tWave, tShore, uSim, uRing; uniform mat4 uReflVP; uniform vec4 uSimC, uRingC, uF[${FN}]; uniform vec2 uRes, uNF; uniform vec3 uSunL, uSunCol, uMurk, uWindV; uniform float uT, uReflPx, uFocal;
 varying vec3 vW;
 ${FOG_GLSL}
 float viewZ(float z) { return uNF.x * uNF.y / (uNF.y - z * (uNF.y - uNF.x)); }

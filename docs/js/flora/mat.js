@@ -2,6 +2,7 @@
 // Instances are plain attributes iA = (x, y, z, size) and iB (per kind, see below); meshes stay at the origin, so local space is world space.
 import * as THREE from 'three';
 import { U } from '../shared.js';
+import { LEAN, SKY_LIGHT } from '../render/fog.js';
 
 export const FU = { uTime: U.uTime, uWind: U.uWind, uCam: { value: new THREE.Vector3() }, uPx: { value: 0.001 }, uZoom: { value: 1 }, uFar: { value: 50 }, uWaves: { value: 1 }, uCut: { value: 1 } };
 const sunFace = { value: new THREE.Vector3() };
@@ -94,6 +95,41 @@ float shadowLite(sampler2D m,vec2 z,float k,float bias,float rad,vec4 c){ c.xyz/
 const uniforms = o => ({ ...FU, uFace: o.depth ? sunFace : FU.uCam, uRange: o.range || (o.range = { value: 60 }), uAlt: { value: new THREE.Vector3(...(o.alt || [1, 1, 1])) }, uSway: { value: o.sway ?? 1 }, uTrans: { value: o.trans ?? 0.4 }, uCurl: { value: o.curl ?? 0 }, uPetal: { value: o.petal ?? 0 } });
 const EXTRA = 'uniform float uRange,uSway,uTrans,uCurl,uPetal; uniform vec3 uAlt;\n#ifdef FADE\nvarying float vFade;\n#endif\n';
 
+// Lean version of the soft plants: sun, sky and mist are worked out per corner; a pixel only looks up its texture and the shadow map.
+const LEAN_VERT = /* glsl */`
+{ vec3 N=normalize(pN), V=normalize(cameraPosition-P), l=uSunColor*mix(.35,1.,vFx.y)*RECIPROCAL_PI; float d=dot(N,uSunDir), back=saturate(.35-.65*d), thru=pow(saturate(-dot(V,uSunDir)),7.);
+ vSun=l*(saturate(d)+vec3(.86,1.16,.42)*vFx.x*(back*.6+thru*2.2));
+ vSky=1.35*vFx.y*(mix(fogDensity[13].rgb,fogDensity[12].rgb,.5*N.y+.5)*RECIPROCAL_PI+skyLight(N,fogDensity)*fogDensity[12].w); }
+`;
+function leanFragment(o) {
+  return `varying mediump vec4 vFx; varying mediump vec3 vSun,vSky; uniform float uCut;
+#ifdef FADE
+varying mediump float vFade;
+#endif
+#include <common>
+#include <packing>
+#include <color_pars_fragment>
+#include <uv_pars_fragment>
+#include <map_pars_fragment>
+#include <fog_pars_fragment>
+#include <lights_pars_begin>
+${o.vert === 'card' ? '' : SHADOW}
+void main(){ vec4 diffuseColor=vec4(1.);
+${o.map ? `diffuseColor=mix(texture2D(map,vMapUv),vec4(1.),step(.5,vFx.z));${o.fade ? 'diffuseColor.a*=smoothstep(0.,1.,vFade);' : ''}` : ''}
+${o.cut ? `if(diffuseColor.a<uCut*${(o.cut * 0.7).toFixed(3)}) discard;
+#ifdef ALPHA_TO_COVERAGE
+diffuseColor.a=smoothstep(${(o.cut * 0.45).toFixed(3)},${(o.cut * 2).toFixed(3)},diffuseColor.a);
+#endif` : ''}
+diffuseColor.rgb*=vColor; diffuseColor.rgb=mix(diffuseColor.rgb,dot(diffuseColor.rgb,vec3(.4,.5,.1))*vec3(1.6,1.12,.62),vFx.w);
+float lit=1.;
+${o.vert === 'card' ? '' : `#if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0
+if(receiveShadow){ DirectionalLightShadow q=directionalLightShadows[0]; lit=getShadow(directionalShadowMap[0],q.shadowMapSize,q.shadowIntensity,q.shadowBias,q.shadowRadius,vDirectionalShadowCoord[0]); }
+#endif`}
+gl_FragColor=vec4(diffuseColor.rgb*(vSun*lit+vSky),diffuseColor.a);
+#include <fog_fragment>
+}`;
+}
+
 // o: { vert, map, cut, rough, alt, sway, trans, curl, range:{value}, soft: keep normals as given on back faces, under: tint of the underside, vein: aK.y runs along the leaf, one side vein per unit, side }
 export function plantMaterial(o) {
   const m = new THREE.MeshStandardMaterial({ map: o.map || null, roughness: o.rough ?? 0.8, metalness: 0, side: o.side ?? THREE.DoubleSide, vertexColors: true, envMapIntensity: o.env ?? 1 });
@@ -102,6 +138,12 @@ export function plantMaterial(o) {
   const un = uniforms(o);
   m.onBeforeCompile = s => {
     Object.assign(s.uniforms, un);
+    if (o.soft && LEAN.on) {
+      Object.assign(s.uniforms, { uSunDir: U.uSunDir, uSunColor: U.uSunColor });
+      s.vertexShader = COMMON + EXTRA + s.vertexShader.replace('#include <beginnormal_vertex>', VERT[o.vert] + '\nvColor.rgb*=pC; vec3 objectNormal=pN;').replace('#include <begin_vertex>', 'vec3 transformed=P;')
+        .replace('#include <fog_pars_vertex>', '#include <fog_pars_vertex>\nuniform vec3 uSunDir,uSunColor; varying vec3 vSun,vSky;\n' + SKY_LIGHT).replace('#include <fog_vertex>', '#include <fog_vertex>\n' + LEAN_VERT);
+      s.fragmentShader = leanFragment(o); return;
+    }
     s.vertexShader = COMMON + EXTRA + s.vertexShader.replace('#include <beginnormal_vertex>', VERT[o.vert] + '\nvColor.rgb*=pC; vec3 objectNormal=pN;').replace('#include <begin_vertex>', 'vec3 transformed=P;');
     let f = 'uniform float uCut;\n' + (o.fade ? '#ifdef FADE\nvarying float vFade;\n#endif\n' : '') + s.fragmentShader.replace('#include <lights_physical_pars_fragment>', LIGHT).replace('#include <shadowmap_pars_fragment>', SHADOW);
     if (o.map) f = f.replace('#include <map_fragment>', `vec4 tx=texture2D(map,vMapUv); tx=mix(tx,vec4(1.),step(.5,vFx.z)); diffuseColor*=tx;${o.fade ? 'diffuseColor.a*=smoothstep(0.,1.,vFade);' : ''}`);
@@ -111,7 +153,7 @@ export function plantMaterial(o) {
     f = f.replace('#include <aomap_fragment>', 'reflectedLight.indirectDiffuse*=vFx.y; reflectedLight.indirectSpecular*=vFx.y*vFx.y;');
     s.fragmentShader = f;
   };
-  m.customProgramCacheKey = () => 'flora' + [o.vert, !!o.map, !!o.soft, o.under, !!o.fade, !!o.vein].join();
+  m.customProgramCacheKey = () => 'flora' + [o.vert, !!o.map, !!o.soft, o.under, !!o.fade, !!o.vein, LEAN.on].join();
   return m;
 }
 export function plantDepth(o) {

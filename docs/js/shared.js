@@ -39,8 +39,13 @@ export function noise2(x, y) {
 // GLSL noise helpers for shaders
 export const NOISE_GLSL = /* glsl */`
 float h31(vec3 p){p=fract(p*.1031);p+=dot(p,p.zyx+31.32);return fract((p.x+p.y)*p.z);}
+#if defined(STANDARD) && defined(NOISE_MAP)
+uniform sampler2D uNoise3; // one texture read instead of eight hashes, see lean() in render/fog.js
+float vn3(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);vec2 q=textureLod(uNoise3,(i.xy+vec2(37.,17.)*i.z+f.xy+.5)/256.,0.).rg;return mix(q.x,q.y,f.z);}
+#else
 float vn3(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
  return mix(mix(mix(h31(i),h31(i+vec3(1,0,0)),f.x),mix(h31(i+vec3(0,1,0)),h31(i+vec3(1,1,0)),f.x),f.y),
             mix(mix(h31(i+vec3(0,0,1)),h31(i+vec3(1,0,1)),f.x),mix(h31(i+vec3(0,1,1)),h31(i+vec3(1,1,1)),f.x),f.y),f.z);}
+#endif
 float fbm3(vec3 p){return vn3(p)*.5+vn3(p*2.03+7.1)*.27+vn3(p*4.1+3.7)*.15+vn3(p*8.3+1.3)*.08;}
 `;

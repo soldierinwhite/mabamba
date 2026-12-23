@@ -2,7 +2,7 @@
 // so a whole volumetric sky costs a fraction of a millisecond per frame). The dome adds sun, moon and stars at full resolution.
 import * as THREE from 'three';
 import { U, NOISE_GLSL } from '../shared.js';
-import { FOG, FOG_GLSL } from './fog.js';
+import { FN, FOG, FOG_GLSL, LEAN } from './fog.js';
 import { P } from './palette.js';
 import { pass, draw, target, v } from './pass.js';
 
@@ -12,7 +12,7 @@ vec2 panoUv(vec3 d) { return vec2(atan(d.z, d.x) * .15915494 + .5, sqrt(clamp(as
 vec4 pano(sampler2D a, sampler2D b, float k, vec3 d) { vec2 p = panoUv(d); return mix(textureLod(a, p, 0.), textureLod(b, p, 0.), k); }
 `;
 const BAKE = /* glsl */`
-uniform vec3 uZen, uMid, uLit, uShd, uSun, uGlowDir; uniform float uJ, uCover, uT, uNight; uniform vec4 uF[6];
+uniform vec3 uZen, uMid, uLit, uShd, uSun, uGlowDir; uniform float uJ, uCover, uT, uNight; uniform vec4 uF[${FN}];
 ${NOISE_GLSL}${FOG_GLSL}
 const float BASE = 1.25, TOP = 2.30;                                  // cloud layer, km
 float shell(float y, float h) { float a = h / 6371.; return (2. * h + h * a) / (y + sqrt(y * y + 2. * a + a * a)); } // distance to height h on a round earth
@@ -63,7 +63,7 @@ void main() {
 }`;
 
 const DOME = /* glsl */`
-uniform sampler2D uA, uB; uniform float uK, uNight, uPix, uMoonUp, uMask, uDisc; uniform vec3 uSunD, uSunC, uMoonD, uHaze; uniform vec4 uF[6]; varying vec3 vD;
+uniform sampler2D uA, uB; uniform float uK, uNight, uPix, uMoonUp, uMask, uDisc; uniform vec3 uSunD, uSunC, uMoonD, uHaze; uniform vec4 uF[${FN}]; varying vec3 vD;
 ${PANO_GLSL}${NOISE_GLSL}${FOG_GLSL}
 void main() {
   vec3 d = normalize(vD); vec4 s = pano(uA, uB, uK, d); vec3 col = s.rgb; float T = s.a;
@@ -89,7 +89,7 @@ void main() {
 export function createSky({ renderer, level }) {
   const [W, H] = [[2048, 384], [2560, 512], [3584, 576]][level], opt = { wrapS: THREE.RepeatWrapping };
   let A = target(W, H, opt), B = target(W, H, opt), C = target(W, H, opt);
-  const bakeF = new Float32Array(24), bake = pass(BAKE, { uZen: v(new THREE.Color()), uMid: v(new THREE.Color()), uLit: v(new THREE.Color()), uShd: v(new THREE.Color()), uSun: v(new THREE.Vector3()), uGlowDir: v(new THREE.Vector3()), uCover: v(.45), uT: v(0), uJ: v(0), uNight: v(0), uF: v(bakeF) }, { defines: { STEPS: [40, 54, 66][level] } });
+  const bakeF = new Float32Array(FOG.length), bake = pass(BAKE, { uZen: v(new THREE.Color()), uMid: v(new THREE.Color()), uLit: v(new THREE.Color()), uShd: v(new THREE.Color()), uSun: v(new THREE.Vector3()), uGlowDir: v(new THREE.Vector3()), uCover: v(.45), uT: v(0), uJ: v(0), uNight: v(0), uF: v(bakeF) }, { defines: { STEPS: [40, 54, 66][level] } });
   const u = { uA: v(null), uB: v(null), uK: v(1), uNight: v(0), uPix: v(.001), uMoonUp: v(0), uMask: v(1), uDisc: v(1), uSunD: v(new THREE.Vector3()), uSunC: v(new THREE.Color()), uMoonD: v(P.moonDir), uHaze: v(P.hor), uF: v(FOG) };
   const dome = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 16), new THREE.ShaderMaterial({ uniforms: u, side: THREE.BackSide, depthWrite: false, fragmentShader: DOME,
     vertexShader: 'varying vec3 vD; void main(){ vD = position; vec4 p = projectionMatrix * vec4(mat3(viewMatrix) * position, 0.); gl_Position = p.xyww; }' }));
@@ -110,9 +110,18 @@ export function createSky({ renderer, level }) {
     void main(){ vec3 d = normalize(vD); vec3 s = min(pano(uA, uB, uK, normalize(vec3(d.x, abs(d.y) + .02, d.z))).rgb, vec3(1.6)); // reeds hide the lowest sky; below lies dark water
       vec3 low = mix(uGround, s * .30, .35); gl_FragColor = vec4(mix(low, s, smoothstep(-.02, .30, d.y)), 1.); }` })));
   const pm = new THREE.PMREMGenerator(renderer); let envT = null, envHour = -9;
+  // the same light boiled down to six colours, one per direction, for the lean materials; read back once per bake, without waiting for it except at the start
+  let six = null, sixes = null, first = true;
+  function sixColours() {
+    six ||= pass(`uniform samplerCube tC; void main(){ int i = int(gl_FragCoord.x); float s = (i & 1) == 0 ? 1. : -1.; vec3 n = i < 2 ? vec3(s, 0., 0.) : i < 4 ? vec3(0., s, 0.) : vec3(0., 0., s), c = vec3(0.); float w = 0.;
+      for (int k = 0; k < 192; k++) { float y = 1. - (float(k) + .5) / 96., r = sqrt(1. - y * y), a = float(k) * 2.39996323; vec3 d = vec3(cos(a) * r, y, sin(a) * r); float q = max(0., dot(d, n)); c += textureLod(tC, d, 2.).rgb * q; w += q; }
+      gl_FragColor = vec4(sqrt(clamp(c / w * .5, 0., 1.)), 1.); }`, { tC: v(cube.texture) }); sixes ||= target(6, 1, { type: THREE.UnsignedByteType });
+    draw(renderer, six, sixes); const px = new Uint8Array(24), keep = () => { for (let i = 0; i < 6; i++) for (let k = 0; k < 3; k++) FOG[24 + i * 4 + k] = 2 * (px[i * 4 + k] / 255) ** 2; };
+    if (first) { first = false; renderer.readRenderTargetPixels(sixes, 0, 0, 6, 1, px); keep(); } else renderer.readRenderTargetPixelsAsync(sixes, 0, 0, 6, 1, px).then(keep, () => {}); renderer.setRenderTarget(null);
+  }
   function environment(scene, hour) {
     envU.uGround.value.copy(P.sun).multiplyScalar(.035).multiply(new THREE.Color(.8, 1, .45)).add(new THREE.Color().copy(P.hor).multiplyScalar(.07)); envHour = hour;
-    cubeCam.update(renderer, envScene); envT = pm.fromCubemap(cube.texture, envT); scene.environment = envT.texture;
+    cubeCam.update(renderer, envScene); envT = pm.fromCubemap(cube.texture, envT); scene.environment = envT.texture; if (LEAN.on) sixColours();
   }
   return {
     dome, u, get ready() { return bakedHour > 0; },
@@ -129,6 +138,6 @@ export function createSky({ renderer, level }) {
       if (edge >= W) { swap(); if (rolling) { rolling = false; u.uA.value = B.texture; u.uK.value = 1; envDue = true; } else u.uK.value = 0; begin(hour); envDue ||= Math.abs(hour - envHour) > .12; }
     },
     environment, setMask(m, disc) { u.uMask.value = m; u.uDisc.value = disc; },
-    dispose() { for (const t of [A, B, C, cube]) t.dispose(); envT?.dispose(); pm.dispose(); envScene.children[0].geometry.dispose(); envScene.children[0].material.dispose(); dome.geometry.dispose(); dome.material.dispose(); bake.dispose(); },
+    dispose() { for (const t of [A, B, C, cube]) t.dispose(); envT?.dispose(); pm.dispose(); envScene.children[0].geometry.dispose(); envScene.children[0].material.dispose(); dome.geometry.dispose(); dome.material.dispose(); bake.dispose(); six?.dispose(); sixes?.dispose(); },
   };
 }

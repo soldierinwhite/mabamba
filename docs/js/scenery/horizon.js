@@ -55,7 +55,7 @@ export function createHorizon({ q, baker, tex, atlas, layout, root }) {
   });
   const hm = patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide }), 'hills', { pars: 'varying vec3 vW;', vert: 'vW=position;', fpars: 'uniform sampler2D uNz;varying vec3 vW;', uniforms: { uNz: { value: tex.noise.map } },
     map: '{float n=texture2D(uNz,vW.xz*.0021+vW.y*.004).r,f=texture2D(uNz,vec2(atan(vW.z,vW.x)*14.,vW.y*.05)).g;float c=texture2D(uNz,vec2(atan(vW.z,vW.x)*5.,vW.y*.012)).r;diffuseColor.rgb*=mix(vec3(.55,.66,.52),vec3(1.55,1.35,.85),smoothstep(.40,.60,n*.5+c*.5))*(.45+1.1*f)*(.7+.6*c);}' });
-  const inner = hm.onBeforeCompile; hm.onBeforeCompile = s => { inner(s); s.vertexShader = s.vertexShader.replace('#include <fog_vertex>', '#include <fog_vertex>\n#ifdef USE_FOG\nvFogRel*=.60;\n#endif'); }; // less haze than their distance would give, or they would vanish
+  hm.defines = { ...hm.defines, FOG_THIN: '' }; // less haze than their distance would give, or they would vanish
   const hills = new THREE.Mesh(hg.build(), hm); hills.name = 'hills'; hills.frustumCulled = false; root.add(hills);
   return { trees, hills, update() {} };
 }
