@@ -49,6 +49,18 @@ Then open http://localhost:8765/docs/index.html.
 - `CONTRACT.md` describes how the modules fit together, the triangle budgets and the testing tools.
 - `tools/` holds the local server and the scripts that test the game in headless Chrome.
 
+## The prompts behind it
+
+The game was written by Claude Code. It began with this prompt:
+
+> Make me a visually amazing game where I am on a canoe in a swamp in Uganda where the aim is to photograph a list of amazing animals, some harder to spot than others. A shoebill stork, an otter etc. Can you do this? Keep going until you are complete. You can do this, I believe in you!
+
+Ten minutes later, while it was still working, came this one:
+
+> Use the most excellent taste and make a product that really shows off all your amazing skills, while making sure it is performant on most personal computers
+
+Later requests added the tablet version, saved trips and a calmer, richer soundscape.
+
 ## Credits
 
 Made with [Claude Code](https://claude.com/claude-code). Drawn with [three.js](https://threejs.org) (MIT). Fonts from Google Fonts: Lemon, Kalam and Atkinson Hyperlegible Next.
