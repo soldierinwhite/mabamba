@@ -1,6 +1,6 @@
 // The exact places animals use: the dead snag, logs, rocks, bent reeds, the frog's leaf, the gonolek's papyrus stems.
 import * as THREE from 'three';
-import { rng, lerp, clamp, smooth, noise2 } from '../shared.js';
+import { rng, lerp, clamp, smooth, noise2, quality } from '../shared.js';
 import { Geo, V, curve } from './geo.js';
 import { leaf, leafMaterial } from './mats.js';
 import { liana } from './trees.js';
@@ -38,9 +38,9 @@ export function createPerches({ add, mat, layout, detail, q }) {
     for (let i = 0; i < 4; i++) { const a = Math.atan2(-wz, -wx) + (i - 1.5) * .42, R = rad(a, 1) * .92, b = V(c.x + Math.cos(a) * R, py - .1, c.z + Math.sin(a) * R); g.tube([b, b.clone().add(V(Math.cos(a) * .02, .16, Math.sin(a) * .02)), b.clone().add(V(Math.cos(a) * .05, .2 + .2 * r(), Math.sin(a) * .05))], [.05, .035, .004], { sides: 4, tile: .5 }); }
     // limbs: long, twisted, broken; all of them end below or beside the perch
     const limb = (t, az, len, up, w, k = 0) => { const s = axis(t), d = V(Math.cos(az), up, Math.sin(az)).normalize(), side = V(-d.z, 0, d.x), pts = [s]; let p = s.clone(); const N = 9; for (let i = 1; i <= N; i++) { const e = i / N; p = p.clone().addScaledVector(d, len / N).addScaledVector(side, Math.sin(e * 5 + az * 3) * len * .025); d.y += (.10 - .05 * k) * (r() - .25); d.normalize(); pts.push(p); }
-      const cv = curve(pts, 14), ph = r() * 9; g.tube(cv, u => w * lerp(1, .26, Math.pow(u, .7)), { sides: k ? 6 : 9, knob: a => 1 + .07 * Math.sin(a * 3 + ph), capEnd: true });
+      const cv = curve(pts, 14), ph = r() * 9; g.tube(cv, u => w * lerp(1, .26, Math.pow(u, .7)), { sides: quality.lite ? (k ? 4 : 6) : k ? 6 : 9, knob: a => 1 + .07 * Math.sin(a * 3 + ph), capEnd: true });
       if (k < 2) for (let i = 0, c = 3 - k; i < c; i++) { const at = 4 + (i + r()) / c * 9 | 0, b = cv[at]; const dd = V(Math.cos(az + (i % 2 ? .9 : -.8)), .45 + r() * .5, Math.sin(az + (i % 2 ? .9 : -.8))).normalize(), l = len * lerp(.2, .42, r()); sub(b, dd, l, w * lerp(1, .26, at / 14) * .6, k + 1); } };
-    const sub = (b, d, l, w, k) => { const s = V(-d.z, .2, d.x), P = curve([b, b.clone().addScaledVector(d, l * .5).addScaledVector(s, l * .1), b.clone().addScaledVector(d, l).addScaledVector(s, -l * .05)], 6); g.tube(P, u => Math.max(.007, w * lerp(1, .22, u)), { sides: 5, capEnd: true }); if (k < 3 && l > .5) for (let i = 0; i < 2; i++) { const p = P[2 + i * 2]; sub(p, d.clone().add(V((r() - .5) * 1.5, r() * .7, (r() - .5) * 1.5)).normalize(), l * .5, w * .5, k + 1); } };
+    const sub = (b, d, l, w, k) => { const s = V(-d.z, .2, d.x), P = curve([b, b.clone().addScaledVector(d, l * .5).addScaledVector(s, l * .1), b.clone().addScaledVector(d, l).addScaledVector(s, -l * .05)], 6); g.tube(P, u => Math.max(.007, w * lerp(1, .22, u)), { sides: quality.lite ? 3 : 5, capEnd: !quality.lite }); if (k < 3 && l > .5) for (let i = 0; i < 2; i++) { const p = P[2 + i * 2]; sub(p, d.clone().add(V((r() - .5) * 1.5, r() * .7, (r() - .5) * 1.5)).normalize(), l * .5, w * .5, k + 1); } };
     const wa = Math.atan2(wz, wx); limb(.46, wa + 1.25, 3.9, .42, .155); limb(.57, wa - 1.45, 3.4, .50, .14); limb(.70, wa + 2.2, 2.3, .55, .10); limb(.66, wa + 1.7, 1.5, .5, .07); limb(.34, wa - 2.3, 1.5, .4, .10); limb(.82, wa - 2.2, 1.1, .9, .06); limb(.79, wa + .9, .5, .35, .06, 2); limb(.25, wa + .3, .35, .2, .07, 2);
     add(g, mat.dead, { name: 'snag' });
   }

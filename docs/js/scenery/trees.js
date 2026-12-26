@@ -1,6 +1,6 @@
 // Trees, palms and undergrowth. Every maker appends to out = { wood: Geo, leaf: Geo }.
 import * as THREE from 'three';
-import { lerp, clamp, smooth, noise2 } from '../shared.js';
+import { lerp, clamp, smooth, noise2, quality } from '../shared.js';
 import { V, curve } from './geo.js';
 import { CELL } from './mats.js';
 
@@ -9,7 +9,7 @@ const tint = (r, b = 1, w = .12) => { const k = b * (1 + (r() - .5) * w * 2), y 
 
 /* A domed leaf card: a seven-sided outline that hugs the round spray, so little transparent area is drawn.
    shadeN(point, out) gives the lighting normal, so many cards light up as one soft mass. */
-export function card(g, c, dir, s, roll, cell, col, flex, shadeN, dome = .1, sides = 7) {
+export function card(g, c, dir, s, roll, cell, col, flex, shadeN, dome = .1, sides = quality.lite ? 5 : 7) {
   const [u0, v0, uw, vh] = CELL[cell]; n.copy(dir).normalize(); a1.crossVectors(Math.abs(n.y) > .95 ? V(1, 0, 0) : UP, n).normalize(); a2.crossVectors(n, a1);
   const put = (x, y, z, k) => { p.copy(c).addScaledVector(a1, x * s).addScaledVector(a2, y * s).addScaledVector(n, z * s); const N = shadeN(p); return g.vert(p.x, p.y, p.z, N.x, N.y, N.z, u0 + uw * (.5 + .5 * (x * Math.cos(roll) - y * Math.sin(roll))), v0 + vh * (.5 + .5 * (x * Math.sin(roll) + y * Math.cos(roll))), typeof col === 'function' ? col(p, k) : col, flex); };
   const m = put(0, 0, dome, 0), f = g.verts; for (let i = 0; i < sides; i++) { const a = i / sides * TAU; put(Math.cos(a) * .97, Math.sin(a) * .97, 0, 1); }
@@ -38,7 +38,7 @@ class Skeleton {
   join(target, tipR = .012, { sag = .1, n = 5, moss = .1, grow = .013 } = {}) {
     let best = null, bs = 1e9; for (const q of this.nodes) { const L = q.p.distanceTo(target), s = L + q.d * .22 + Math.max(0, q.p.y - target.y) * .9; if (s < bs && q.r > tipR) { bs = s; best = q; } }
     if (!best) return null; const L = best.p.distanceTo(target), r = this.r, mid = best.p.clone().lerp(target, .5).add(V((r() - .5) * L * .22, L * sag * (r() + .3), (r() - .5) * L * .22));
-    this.limb(curve([best.p, mid, target], n), Math.min(best.r * .72, tipR + L * grow), tipR, { sides: Math.max(4, this.sides - 3), from: best.d, moss, pw: .6 }); return best;
+    this.limb(curve([best.p, mid, target], n), Math.min(best.r * .72, tipR + L * grow), tipR, { sides: Math.max(quality.lite ? 3 : 4, this.sides - 3), from: best.d, moss, pw: .6 }); return best;
   }
 }
 
@@ -81,7 +81,7 @@ export function fig(out, { x, z, h, spread, rnd: r, height, boughs = [], blocked
     const st = axis(clamp(P.y - g0 - .9, H * .55, H * .97)), m = st.clone().lerp(lv[0], .5); m.y = lerp(st.y, lv[0].y, .62) - .05; m.addScaledVector(d, -.35);
     const pre = curve([st, m, lv[0].clone().addScaledVector(d, -.55).setY(lv[0].y - .03), lv[0]], 11).slice(0, -1), post = curve([E, E.clone().addScaledVector(d, .7).add(V(0, .12, 0)), tipA], 5).slice(1), np = pre.length;
     // one tube from trunk to tip; on the level part the radius is exact, so the top is where the feet go
-    S.limb([...pre, ...lv, ...post], null, 0, { radii: [...pre.map((_, i) => lerp(.40, .152, Math.pow(i / np, .55))), ...lv.map((_, i) => rad(i / 8)), ...post.map((_, i) => lerp(.09, .03, (i + 1) / 5))], moss: .55, sides: 14, knob: .015 });
+    S.limb([...pre, ...lv, ...post], null, 0, { radii: [...pre.map((_, i) => lerp(.40, .152, Math.pow(i / np, .55))), ...lv.map((_, i) => rad(i / 8)), ...post.map((_, i) => lerp(.09, .03, (i + 1) / 5))], moss: .55, sides: quality.lite ? 7 : 14, knob: .015 });
     S.limb(curve([E, E.clone().lerp(tipB, .5), tipB], 4), .06, .02, { sides: 6 });
     for (const [tp, sz] of [[tipA.add(V(0, .3, 0)), 1.2], [tipB, .95]]) puff(out, tp, .7, 5, sz, 'fig', crown, r, { flex: .6 });
     for (const s of [.18, .55]) { const w = lv[Math.round(s * 8)], e = w.clone().add(V(-d.z * 1.3, 1.6, d.x * 1.3).multiplyScalar(Math.sign(b.behind ?? 1))); S.limb(curve([w, w.clone().lerp(e, .5).add(V(0, .25, 0)), e], 5), .05, .016, { sides: 5 }); puff(out, e, .8, 6, 1.2, 'fig', crown, r, {}); }
@@ -101,7 +101,7 @@ export function fig(out, { x, z, h, spread, rnd: r, height, boughs = [], blocked
     if (blocked?.(q, 1.2) || pts.some(s => s.distanceTo(q) < spread * .235 * (1 + (far ? .3 : 0)))) continue; pts.push(q);
   }
   pts.sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z));
-  const cards = far ? 7 : Math.round(lerp(7, 12, detail)), size = far ? 2.5 : lerp(2.3, 1.75, detail);
+  const cards = far ? 7 : Math.round(lerp(7, 12, detail)), size = far ? (quality.lite ? 3.1 : 2.5) : lerp(2.3, 1.75, detail);
   for (const q of pts) { S.join(q, .014, { sag: .12, n: far ? 3 : 5 }); puff(out, q, spread * .185, cards, size, 'fig', crown, r, { bright: lerp(.92, 1.08, r()), blocked }); }
   // hanging roots
   if (!far) { const cand = S.nodes.filter(q => q.r > .05 && q.p.y > g0 + 3 && Math.hypot(q.p.x - x, q.p.z - z) > 1.6);

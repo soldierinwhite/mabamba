@@ -18,22 +18,30 @@ Splashing scares the shy animals, so go slowly. Your guide, Nakato, gives hints.
 
 The **Trips** page in the notebook starts a new game and saves, loads and deletes trips. It can also save a trip to a file, so you can carry on with it on another device.
 
-| | Keyboard and mouse | Touch |
-|---|---|---|
-| Paddle and steer | W A S D | Left pad |
-| Look around | Mouse | Drag |
-| Raise the camera | Space, or hold right click | Camera button |
-| Zoom | Wheel | Slider, or pinch |
-| Take the picture | Click | Big round button |
-| Ask for a hint | H | Speech bubble |
-| Rest and let time pass | R | Clock |
-| Open the notebook | J | Notebook button |
+| | Keyboard and mouse | Touch | Controller |
+|---|---|---|---|
+| Paddle and steer | W A S D | Left pad | Left stick |
+| Paddle hard | Shift | | Right trigger |
+| Look around | Mouse | Drag | Right stick |
+| Raise the camera | Space, or hold right click | Camera button | A, or hold the left trigger |
+| Zoom | Wheel | Slider, or pinch | LB and RB |
+| Take the picture | Click | Big round button | A, or the right trigger |
+| Lower the camera | Space | Arrow button | B |
+| Ask for a hint | H | Speech bubble | X |
+| Rest and let time pass | R | Clock | View |
+| Open the notebook | J | Notebook button | Y or Menu |
+
+A controller works in the browser too. Connect it and press a button.
 
 ### On an Android tablet
 
 Open the game in Chrome, then choose **Add to Home screen** or **Install app** in Chrome's menu. It then opens full screen from its own icon. After it has loaded once, it also starts without a connection.
 
 For a tablet without a browser there is also a small app, in `android/`, that opens the game and nothing else. With the Android SDK and a JDK installed, `python android/build.py` builds it. It needs the internet the first time it opens.
+
+### On a television with Google TV
+
+The same small app runs on Google TV and Android TV, with a game controller or, more simply, with the remote. Build it, turn on developer options and wireless debugging on the television, pair with `adb pair`, connect with `adb connect`, then run `adb install android/out/mabamba.apk`. Televisions have small graphics chips, so there the game draws a lighter version of the swamp. Choose another picture quality in the notebook if yours can do more. On a computer you can see that version by adding `?lite=1` to the address.
 
 It needs WebGL 2 and Chrome 89 or newer. Picture quality is chosen for you and adjusts if the device struggles. You can change it on the title screen.
 

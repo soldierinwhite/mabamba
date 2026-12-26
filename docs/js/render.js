@@ -12,10 +12,16 @@ import { createRipples } from './render/ripples.js';
 import { createPost } from './render/post.js';
 import { target, warmPasses } from './render/pass.js';
 
+// the name of the graphics card, or nothing if there is no WebGL 2
+export function card() {
+  let name = ''; try { const g = document.createElement('canvas').getContext('webgl2'), e = g.getExtension('WEBGL_debug_renderer_info'); name = String(g.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : g.RENDERER)); g.getExtension('WEBGL_lose_context')?.loseContext(); } catch {} return name;
+}
+// The smallest chips, as in televisions and streaming sticks, get a lighter swamp still (quality.lite). An Nvidia Shield does not need it.
+export const guessLite = tv => { const n = card(); return tv ? !/tegra/i.test(n) : /mali-g[35]\d\b|mali-[4t]|powervr|videocore|adreno.*\b[345]0\d\b/i.test(n); };
 export function guessQuality() {
-  let name = ''; try { const g = document.createElement('canvas').getContext('webgl2'), e = g.getExtension('WEBGL_debug_renderer_info'); name = String(g.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : g.RENDERER)); g.getExtension('WEBGL_lose_context')?.loseContext(); } catch { return 0; }
+  const name = card(); if (!name) return 0;
   const touch = matchMedia?.('(pointer: coarse)').matches && navigator.maxTouchPoints > 0;
-  if (/swiftshader|llvmpipe|basic render|software|(u?hd) graphics|intel.*\bhd\b|mali-[gt]?[3-6]\d\b|adreno.*[3-5]\d\d/i.test(name)) return 0;
+  if (/swiftshader|llvmpipe|basic render|software|(u?hd) graphics|intel.*\bhd\b|mali-[gt]?[3-6]\d\b|adreno.*[3-5]\d\d|powervr|videocore|tegra/i.test(name)) return 0;
   if (/or similar/i.test(name) && !/intel/i.test(name)) return 2;   // Firefox names a whole class of cards after an old one; adapt() sorts it out
   if (touch) return /apple|adreno.*[78]\d\d|immortalis|mali-g7[12]\d|xclipse/i.test(name) ? 1 : 0;
   if (/intel|iris|apple|adreno|radeon(\(tm\))?( rx)? vega \d+ graphics|radeon(\(tm\))? graphics|radeon(\(tm\))? \d+m\b|mobile|geforce (mx|gt )|gtx (6|7|9[0-5])\d/i.test(name)) return 1;
@@ -27,7 +33,9 @@ const CFG = [
   { dpr: 1.25, ms: 4, sm: 1536, box: 30, refl: .40, far: 130, every: 2 },
   { dpr: 1.5, ms: 4, sm: 2048, box: 34, refl: .5, far: 200, every: 1 },
 ];
-const STEPS = [[1, 0, 1], [.87, 0, 1], [.75, 0, .9], [.66, 1, .8], [.6, 2, .75]]; // render scale, dropped features (1 shafts, 2 slower shadow and reflection), scale of the canvas itself on low
+const LITE = { dpr: 1, ms: 0, sm: 512, box: 22, refl: .30, far: 60, every: 3, wide: 1.2 }; // television sticks: one sample, no shadows, no copy in the middle of the frame
+const LSTEPS = [[1, 1, 1], [.89, 1, .89], [.78, 1, .78], [.667, 1, .667], [.56, 1, .56]]; // of 540 lines: 540, 480, 420, 360, 300
+const FULL_STEPS = [[1, 0, 1], [.87, 0, 1], [.75, 0, .9], [.66, 1, .8], [.6, 2, .75]]; // render scale, dropped features (1 shafts, 2 slower shadow and reflection), scale of the canvas itself on low
 
 export function createView({ canvas, scene, camera }) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance' });
@@ -38,15 +46,16 @@ export function createView({ canvas, scene, camera }) {
   let gone = false; canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); if (gone) return; gone = true; dispatchEvent(new Event('gl-lost')); }); canvas.addEventListener('webglcontextrestored', () => dispatchEvent(new Event('gl-restored')));
   scene.fog = new THREE.FogExp2(0x889999, 0); scene.fog.density = FOG;
 
-  const sun = new THREE.DirectionalLight(0xffffff, 1), hemi = new THREE.HemisphereLight(0xffffff, 0x223311, .15); sun.castShadow = true; scene.add(sun, sun.target, hemi);
+  const sun = new THREE.DirectionalLight(0xffffff, 1), hemi = new THREE.HemisphereLight(0xffffff, 0x223311, .15); scene.add(sun, sun.target, hemi);
   const F32 = renderer.extensions.has('EXT_color_buffer_float'); // without it: no packed float target, and depth is read back in bytes
-  let level = -1, cfg, sky, water, ripples, post, main, W = 1, H = 1, vw = innerWidth, vh = innerHeight, step = 0, frame = 0, lens = null, hour = 7, clock = 0, clearAir = 0;
+  let STEPS = FULL_STEPS, level = -1, cfg, sky, water, ripples, post, main, W = 1, H = 1, vw = innerWidth, vh = innerHeight, step = 0, frame = 0, lens = null, hour = 7, clock = 0, clearAir = 0;
 
   function build(l) {
     if (sky) { scene.remove(sky.dome, water.mesh); sky.dispose(); water.dispose(); ripples.dispose(); post.dispose(); }
-    level = l; cfg = CFG[l]; renderer.shadowMap.type = l ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+    level = l; cfg = quality.lite ? LITE : CFG[l]; STEPS = quality.lite ? LSTEPS : FULL_STEPS; sun.castShadow = !quality.lite; // read here, not at import: main.js sets the flag later
+    renderer.shadowMap.type = l ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
     ripples = createRipples({ renderer, level: l }); sky = createSky({ renderer, level: l }); water = createWater({ renderer, level: l, sky, ripples }); post = createPost({ renderer, level: l, bytes: !F32 });
-    scene.add(sky.dome, water.mesh); water.mesh.onBeforeRender = grabOpaque;
+    scene.add(sky.dome, water.mesh); if (!quality.lite) water.mesh.onBeforeRender = grabOpaque;
     const s = sun.shadow; s.map?.dispose(); s.map = null; s.mapSize.set(cfg.sm, cfg.sm); Object.assign(s.camera, { left: -cfg.box, right: cfg.box, top: cfg.box, bottom: -cfg.box, near: 1, far: 340 }); s.camera.updateProjectionMatrix(); s.normalBias = .035; s.bias = -.0004;
   }
   // copy the opaque picture and its depth out of the multisampled buffer while it is still being drawn
@@ -55,13 +64,13 @@ export function createView({ canvas, scene, camera }) {
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, p.__webglMultisampledFramebuffer); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, p.__webglFramebuffer);
     gl.blitFramebuffer(0, 0, W, H, 0, 0, W, H, gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT, gl.NEAREST); gl.bindFramebuffer(gl.FRAMEBUFFER, p.__webglMultisampledFramebuffer);
   }
-  function size(w, h) { // internal picture size
+  function size(w, h, ms = cfg.ms) { // internal picture size
     W = Math.max(64, w | 0); H = Math.max(64, h | 0); main?.depthTexture.dispose(); main?.dispose();
-    main = target(W, H, { depthBuffer: true, samples: cfg.ms, ...(level || !F32 ? {} : { format: THREE.RGBFormat, internalFormat: 'R11F_G11F_B10F' }) }); // low: a packed float format, half the bandwidth
+    main = target(W, H, { depthBuffer: true, samples: ms, ...(level || !F32 ? {} : { format: THREE.RGBFormat, internalFormat: 'R11F_G11F_B10F' }) }); // low: a packed float format, half the bandwidth
     main.depthTexture = new THREE.DepthTexture(W, H, THREE.UnsignedIntType);
     post.resize(W, H); water.resize(W * cfg.refl, H * cfg.refl); frame = 0;
   }
-  const resize = (w = vw, h = vh) => { vw = Math.max(1, w); vh = Math.max(1, h); const k = level ? 1 : STEPS[step][2]; renderer.setPixelRatio(Math.min(devicePixelRatio || 1, cfg.dpr) * k); renderer.setSize(vw, vh, false); const c = renderer.domElement, s = STEPS[step][0] / k; size(c.width * s, c.height * s); };
+  const resize = (w = vw, h = vh) => { back = null; vw = Math.max(1, w); vh = Math.max(1, h); const k = level ? 1 : STEPS[step][2]; renderer.setPixelRatio(Math.min(devicePixelRatio || 1, cfg.dpr, quality.lite ? 540 / vh : 9) * k); renderer.setSize(vw, vh, false); const c = renderer.domElement, s = STEPS[step][0] / k; size(c.width * s, c.height * s); };
 
   const lx = new THREE.Vector3(), ly = new THREE.Vector3(), c = new THREE.Vector3(), fwd = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
   function placeSun() { // the box leans ahead of the camera and moves in whole texels, so shadow edges never crawl
@@ -69,7 +78,7 @@ export function createView({ canvas, scene, camera }) {
     const d = P.lightDir, tx = cfg.box * 2 / cfg.sm; lx.crossVectors(UP, d).normalize(); ly.crossVectors(d, lx); const a = c.dot(lx), b = c.dot(ly), e = c.dot(d);
     c.set(0, 0, 0).addScaledVector(lx, Math.round(a / tx) * tx).addScaledVector(ly, Math.round(b / tx) * tx).addScaledVector(d, Math.round(e)); sun.target.position.copy(c); sun.position.copy(c).addScaledVector(d, 170); sun.updateMatrixWorld(); sun.target.updateMatrixWorld();
   }
-  let litHour = -9;
+  let litHour = -9, back = null; const seenDir = new THREE.Vector3();
   function setHour(h) {
     hour = h; palette(h); U.uSunDir.value.copy(P.lightDir); U.uSunColor.value.copy(P.sun); U.uNight.value = P.night; U.uSkyColor.value.copy(P.mid).lerp(P.zen, .4).lerp(P.hor, .25).multiplyScalar(P.env);
     if (Math.abs(h - litHour) > .004) { litHour = h; sun.color.copy(P.sun); sun.intensity = 1; hemi.color.copy(P.mid).lerp(P.zen, .6); hemi.groundColor.copy(P.hor).multiplyScalar(.2); hemi.intensity = .55; FOG.set([hemi.color.r * .55, hemi.color.g * .55, hemi.color.b * .55, 0, hemi.groundColor.r * .55, hemi.groundColor.g * .55, hemi.groundColor.b * .55, 0], 48); } // the light creeps in small steps
@@ -79,23 +88,24 @@ export function createView({ canvas, scene, camera }) {
   function drawScene(dt) {
     const drop = STEPS[step][1]; clock += dt; clearAir += ((lens ? 1 : 0) - clearAir) * (1 - Math.exp(-dt * 5)); // the lens cuts through some of the mist, or photographs would be milky
     frame++; renderer.info.reset(); FOG[3] = clock;
-    const every = cfg.every + (drop > 1 ? 1 : 0), turn = every > 1 && frame > 2 ? frame % every : -1; // reflection on one frame, shadow and sky on the next, so frames cost the same
+    const every = cfg.every + (drop > 1 ? 1 : 0); let turn = every > 1 && frame > 2 ? frame % every : -1; if (quality.lite) { camera.getWorldDirection(fwd); if (fwd.dot(seenDir) < .994) turn = 0; if (turn < 1) seenDir.copy(fwd); } /* a quick turn of the head needs a fresh reflection */ // reflection on one frame, shadow and sky on the next, so frames cost the same
     sky.update(hour, dt, scene, camera, H, turn === 0); ripples.update(dt, U.uPlayer.value.x, U.uPlayer.value.z, camera); placeSun();
-    if (camera.position.y > .02 && turn < 1) water.reflect(scene, camera, cfg.far);
-    if (turn < 0 || turn === 1) renderer.shadowMap.needsUpdate = true;
+    if (camera.position.y > .02 && turn < 1) water.reflect(scene, camera, cfg.far, cfg.wide);
+    if (!quality.lite && (turn < 0 || turn === 1)) renderer.shadowMap.needsUpdate = true;
     water.prepare(camera, W, H); water.u.tScene.value = main.texture; water.u.tDepth.value = main.depthTexture;
     renderer.setRenderTarget(main); renderer.setClearColor(0, 0); renderer.clear(true, true, false); renderer.render(scene, camera);
-    post.raysOn = drop < 1 && level > 0 || drop < 1 && level === 0 && step === 0; post.process(main, camera, lens?.focus, dt);
+    post.skip = quality.lite && !lens && turn >= 0 && turn !== 2; post.raysOn = drop < 1 && level > 0 || drop < 1 && level === 0 && step === 0; post.process(main, camera, lens?.focus, dt);
     lastVP.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
   }
   const lastVP = new THREE.Matrix4(), FULL = new THREE.Vector2(1, 1), crop = new THREE.Vector2(), sharp = () => [.13, .15, .17, .185, .19][step];
-  function render(dt) { if (gone) return; drawScene(dt); post.finish(null, FULL, sharp(), .18); }
+  function render(dt) { if (gone) return; if (back) { const b = back; back = null; size(b[0], b[1]); } drawScene(dt); post.finish(null, FULL, sharp(), .18); }
 
   // ---- photographs ----
   let shot = null, buf = null, cv = null;
   function capture(w = 960, h = 640) {
     const a = camera.aspect, t = w / h; crop.set(Math.min(1, t / a), Math.min(1, a / t));
-    if (H * crop.y < h * .92) { const ow = W, oh = H; size(Math.round(h / crop.y * a), Math.round(h / crop.y)); drawScene(0); shoot(w, h); size(ow, oh); drawScene(0); } else shoot(w, h); // slow machines: one frame at photo size
+    if (quality.lite) { if (!back) { back = [W, H]; size(Math.round(h / crop.y * a), Math.round(h / crop.y), 4); drawScene(0); } shoot(w, h); } // the big picture stays until the next frame, for probe()
+    else if (H * crop.y < h * .92) { const ow = W, oh = H; size(Math.round(h / crop.y * a), Math.round(h / crop.y)); drawScene(0); shoot(w, h); size(ow, oh); drawScene(0); } else shoot(w, h); // slow machines: one frame at photo size
     for (let y = 0, r = w * 4; y < h; y++) cv.img.data.set(buf.subarray((h - 1 - y) * r, (h - y) * r), y * r);
     cv.g.putImageData(cv.img, 0, 0); return cv.c.toDataURL('image/jpeg', .86);
   }
@@ -120,7 +130,7 @@ export function createView({ canvas, scene, camera }) {
     if (d < 0) { if (step < STEPS.length - 1) { if (regret > 0) ceiling = step + 1; step++; resize(); } else if (level > 0) { step = 1; ceiling = 0; build(level - 1); resize(); setHour(hour); } regret = 0; } // a step up that failed is not tried again
     else if (step > ceiling) { step--; regret = 1; resize(); return true; }
   }
-  if (!quality.level && matchMedia?.('(pointer: coarse)').matches) step = 2; // tablets start modestly and climb if they can
+  if (!quality.level && (quality.lite || matchMedia?.('(pointer: coarse)').matches)) step = 2; // tablets start modestly and climb if they can
   build(quality.level); resize();
 
   // ---- start-up: shaders compile in parallel in the background while the rest of the world is being built ----

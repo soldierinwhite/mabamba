@@ -1,6 +1,7 @@
 // Everything after the scene: depth of field, bloom, light shafts, and one combined finishing pass.
 import * as THREE from 'three';
 import { P } from './palette.js';
+import { quality } from '../shared.js';
 import { pass, draw, target, v } from './pass.js';
 
 const LIN = 'float viewZ(sampler2D t, vec2 uv){ float z = texture2D(t, uv).r; return uNF.x * uNF.y / (uNF.y - z * (uNF.y - uNF.x)); }\n';
@@ -11,7 +12,7 @@ export function createPost({ renderer, level, bytes }) {
   const nf = v(new THREE.Vector2()), lens = v(new THREE.Vector4(0, 10, 1, 0)), px = v(new THREE.Vector2()), scene = v(null), depth = v(null);
   let T = {}, chain = [], W = 0, H = 0;
   // ---- depth of field ----
-  const TAPS = [18, 34, 56][level];
+  const lite = quality.lite, TAPS = lite ? 12 : [18, 34, 56][level];
   const dofDown = pass(`uniform sampler2D tS, tD; uniform vec2 uNF, uPx; ${LIN}${COC}
     void main(){ vec3 c = vec3(0.); float w = 0., far = -1e3, near = 1e3; for (int i = 0; i < 4; i++) { vec2 p = vUv + (vec2(i & 1, i >> 1) - .5) * uPx; vec3 s = min(texture2D(tS, p).rgb, vec3(24.)); float k = coc(viewZ(tD, p)), q = 1. / (1. + max(s.r, max(s.g, s.b)) * .25); c += s * q; w += q; near = min(near, k); far = max(far, k); }
       gl_FragColor = vec4(c / w, near < -.7 ? near : far); }`, { tS: scene, tD: depth, uNF: nf, uLens: lens, uPx: px });
@@ -62,15 +63,31 @@ export function createPost({ renderer, level, bytes }) {
       vec3 p3 = fract(vec3(gl_FragCoord.xyx) * .1031 + uSeed); p3 += dot(p3, p3.yzx + 33.33); float n1 = fract((p3.x + p3.y) * p3.z), n2 = fract((p3.x + p3.z) * p3.y);
       c += (n1 + n2 - 1.) * (1.2 / 255. + (.011 + .012 * uNight) * (1. - y) * sqrt(max(y, 0.)));
       gl_FragColor = vec4(c, 1.); }`, { tS: scene, tD: depth, tDof: v(null), tBloom: v(null), tRays: v(null), uNF: nf, uLens: lens, uPx: px, uCrop: v(new THREE.Vector2(1, 1)), uSh: v(P.sh), uHi: v(P.hi), uRayC: v(new THREE.Color()), uEx: v(1), uSat: v(1), uBloom: v(.3), uSeed: v(0), uSharp: v(.1), uDof: v(0), uVig: v(.5), uNight: v(0), uLift: v(.6), tMeter: v(null), uAuto: v(0) }, { defines: { KEY } });
+  // lite: the film curve and the grade are baked into a table (32 slices of 32x32 side by side, input in stops), so a pixel costs a few reads instead of the whole curve
+  const AGX = lite && fin.fragmentShader.match(/vec3 agx[\s\S]*?return clamp\(c, 0\., 1\.\); }/)[0];
+  const lutPass = lite && pass(`uniform vec3 uSh, uHi; uniform float uSat, uLift; ${AGX}
+    void main(){ vec2 p = floor(gl_FragCoord.xy); vec3 c = exp2(vec3(mod(p.x, 32.), p.y, floor(p.x / 32.)) / 31. * 14. - 10.);
+      float sl = dot(c, vec3(.2126, .7152, .0722)); c *= 1. + uLift * sl / (sl + .02) * exp(-sl * 7.); c = agx(c); float y = dot(c, vec3(.2126, .7152, .0722)); c *= mix(uSh, uHi, smoothstep(.12, .72, y)); c = mix(c, c * c * (3. - 2. * c), .16); gl_FragColor = vec4(c, 1.); }`, { uSh: v(P.sh), uHi: v(P.hi), uSat: fin.uniforms.uSat, uLift: fin.uniforms.uLift });
+  const lut = lite && target(1024, 32, { type: THREE.UnsignedByteType }); let lutKey = -9;
+  const finLite = lite && pass(`uniform sampler2D tS, tD, tDof, tBloom, tMeter, tLut; uniform vec2 uNF, uPx, uCrop; uniform float uEx, uBloom, uSeed, uDof, uVig, uAuto; ${LIN}${COC}
+    void main(){ vec2 uv = (vUv - .5) * uCrop + .5; vec3 c = texture2D(tS, uv).rgb;
+      #ifdef SMOOTH
+        vec2 o = uPx * .5; vec3 a = texture2D(tS, uv + vec2(o.x, o.y)).rgb, b = texture2D(tS, uv - vec2(o.x, o.y)).rgb, e = texture2D(tS, uv + vec2(o.x, -o.y)).rgb, g = texture2D(tS, uv + vec2(-o.x, o.y)).rgb; vec3 m = (a + b + e + g) * .25; const vec3 L = vec3(.3, .6, .1);
+        float l0 = dot(c, L), l1 = dot(m, L), k = abs(l0 - l1) / (l0 + l1 + .02); c = mix(c, m, smoothstep(.04, .25, k) * .85);  // soften only hard steps of brightness
+      #endif
+      if (uDof > .5) { vec4 b = texture2D(tDof, uv); float f = coc(viewZ(tD, uv)); c = mix(c, b.rgb, max(b.a * step(-.6, f), smoothstep(.35, 1.4, abs(f)))); }
+      c += texture2D(tBloom, uv).rgb * uBloom; vec2 q = vUv - .5; c *= uEx * clamp(exp((KEY - texture2D(tMeter, vec2(.5)).r) * uAuto), 1., 1.8) * (1. - uVig * smoothstep(.08, .75, dot(q, q) * 1.5));
+      vec3 t = clamp((log2(max(c, 1e-4)) + 10.) / 14., 0., 1.) * 31.; float z = floor(t.b); vec2 w = vec2((t.r + .5) / 1024., (t.g + .5) / 32.); c = mix(texture2D(tLut, w + vec2(z / 32., 0.)).rgb, texture2D(tLut, w + vec2(min(z + 1., 31.) / 32., 0.)).rgb, t.b - z);
+      c += (fract(52.9829189 * fract(dot(gl_FragCoord.xy + uSeed * 61., vec2(.06711056, .00583715)))) - .5) * .014; gl_FragColor = vec4(c, 1.); }`, { ...fin.uniforms, tLut: v(lut.texture) }, { defines: { KEY, SMOOTH: 1 } });
   const black = new THREE.DataTexture(new Uint8Array(4), 1, 1); black.needsUpdate = true;
   const sun = new THREE.Vector3(), fwd = new THREE.Vector3(); let seed = 0;
   const probeU = { tD: depth, uNF: nf, uP: v(new Float32Array(128)) }, probePass = pass(`uniform sampler2D tD; uniform vec2 uNF, uP[64]; ${LIN} void main(){ vec2 p = uP[int(gl_FragCoord.x)]; float z = texture2D(tD, p).r; float d = p.x < 0. || p.y < 0. || p.x > 1. || p.y > 1. || z > .9999995 ? 1e4 : viewZ(tD, p); ${bytes ? 'd = min(d / 2000., .99999); vec3 e = fract(d * vec3(1., 255., 65025.)); gl_FragColor = vec4(e.xy - e.yz / 255., e.z, 1.);' : 'gl_FragColor = vec4(d, 0., 0., 1.);'} }`, probeU);
   const free = () => { for (const t of Object.values(T)) t.dispose(); for (const t of chain) t.dispose(); T = {}; chain = []; };
   return {
-    raysOn: true, dofOn: true, black,
+    skip: false, raysOn: true, dofOn: true, black,
     resize(w, h) {
       free(); W = w; H = h; px.value.set(1 / w, 1 / h); const hw = w >> 1, hh = h >> 1;
-      let bw = level ? hw : w >> 2, bh = level ? hh : h >> 2; for (let i = 0; i < [4, 6, 6][level] && bh > 4; i++) { chain.push(target(bw, bh)); bw >>= 1; bh >>= 1; }
+      let bw = level ? hw : w >> (lite ? 3 : 2), bh = level ? hh : h >> (lite ? 3 : 2); for (let i = 0; i < (lite ? 3 : [4, 6, 6][level]) && bh > 4; i++) { chain.push(target(bw, bh)); bw >>= 1; bh >>= 1; }
       T.r0 = target(w >> 2, h >> 2); T.r1 = target(w >> 2, h >> 2);
     },
     dofTargets() { if (T.d0) return; const a = W >> 1, b = H >> 1; T.d0 = target(a, b); T.d1 = target(a, b); T.d2 = target(a, b); const n = { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }; T.t0 = target(Math.ceil(a / 8), Math.ceil(b / 8), n); T.t1 = target(Math.ceil(a / 8), Math.ceil(b / 8), n); },
@@ -86,21 +103,22 @@ export function createPost({ renderer, level, bytes }) {
         const g = dofBlur.uniforms; g.tS.value = T.d0.texture; g.tT.value = T.t1.texture; g.uPx.value.set(1 / a, 1 / b); draw(renderer, dofBlur, T.d1);
         dofFill.uniforms.tS.value = T.d1.texture; dofFill.uniforms.uPx.value.set(1 / a, 1 / b); draw(renderer, dofFill, T.d2); f.tDof.value = T.d2.texture;
       } else lens.value.set(0, 10, 1, 0);
-      let src = rt; chain.forEach((t, i) => { const d = down.uniforms; d.tS.value = src.texture; d.uPx.value.set(1 / src.width, 1 / src.height); d.uFirst.value = i ? 0 : 1; draw(renderer, down, t); src = t; });
-      for (let i = chain.length - 1; i > 0; i--) { const d = up.uniforms; d.tS.value = chain[i].texture; d.uPx.value.set(1 / chain[i].width, 1 / chain[i].height); d.uK.value = .95; draw(renderer, up, chain[i - 1]); }
+      if (!this.skip) { let src = rt; chain.forEach((t, i) => { const d = down.uniforms; d.tS.value = src.texture; d.uPx.value.set(1 / src.width, 1 / src.height); d.uFirst.value = i ? 0 : 1; draw(renderer, down, t); src = t; });
+      for (let i = chain.length - 1; i > 0; i--) { const d = up.uniforms; d.tS.value = chain[i].texture; d.uPx.value.set(1 / chain[i].width, 1 / chain[i].height); d.uK.value = .95; draw(renderer, up, chain[i - 1]); } }
       f.tBloom.value = chain[0].texture; f.uBloom.value = .085 + .05 * P.night;
       // shafts
       f.tRays.value = black; f.uRayC.value.setRGB(0, 0, 0); camera.getWorldDirection(fwd); const s = P.glowDir, c = fwd.dot(s);
-      if (this.raysOn && P.night < .6 && c > .25) {
+      if (!lite && this.raysOn && P.night < .6 && c > .25) {
         sun.copy(camera.position).addScaledVector(s, 100).project(camera); const m = Math.max(Math.abs(sun.x), Math.abs(sun.y)), k = Math.min(1, Math.max(0, (1.7 - m) / .7)) * (1 - P.night);
         if (k > .01) { rayMask.uniforms.uSun.value.set(sun.x * .5 + .5, sun.y * .5 + .5); rayMask.uniforms.uAsp.value.set(camera.aspect, 1); draw(renderer, rayMask, T.r0);
           rayBlur.uniforms.tS.value = T.r0.texture; rayBlur.uniforms.uLen.value = .75; draw(renderer, rayBlur, T.r1); rayBlur.uniforms.tS.value = T.r1.texture; rayBlur.uniforms.uLen.value = .10; draw(renderer, rayBlur, T.r0);
           f.tRays.value = T.r0.texture; f.uRayC.value.copy(P.glow).multiplyScalar(k * (.16 + Math.min(.5, P.md * 7))); }
       }
-      f.uEx.value = P.ex * 1.75; meter.uniforms.tP.value = M0.texture; meter.uniforms.uEx.value = f.uEx.value; meter.uniforms.uK.value = metered ? 1 - Math.exp(-dt * 2.5) : 1; metered = true;
-      draw(renderer, meter, M1); const m = M0; M0 = M1; M1 = m; f.tMeter.value = M0.texture; f.uAuto.value = (focus ? .5 : .25) * (1 - P.night); f.uSat.value = P.sat; f.uNight.value = P.night; f.uLift.value = .95 - .45 * P.night; seed = (seed + dt * 7.13) % 1; f.uSeed.value = seed;
+      f.uEx.value = P.ex * 1.75; meter.uniforms.tP.value = M0.texture; meter.uniforms.uEx.value = f.uEx.value; meter.uniforms.uK.value = metered ? 1 - Math.exp(-dt * (lite ? 7.5 : 2.5)) : 1; metered = true;
+      if (!this.skip) { draw(renderer, meter, M1); const m = M0; M0 = M1; M1 = m; } f.tMeter.value = M0.texture; f.uAuto.value = (focus ? .5 : .25) * (1 - P.night); f.uSat.value = P.sat; f.uNight.value = P.night; f.uLift.value = .95 - .45 * P.night; seed = (seed + dt * 7.13) % 1; f.uSeed.value = seed;
+      if (lite) { const key = P.ex + P.sat * 3 + P.night * 7 + P.sh.x * 11 + P.hi.x * 13; if (Math.abs(key - lutKey) > .004) { lutKey = key; draw(renderer, lutPass, lut); } }
     },
-    finish(out, crop, sharp, vig) { const f = fin.uniforms; f.uCrop.value.copy(crop); f.uSharp.value = sharp; f.uVig.value = vig; draw(renderer, fin, out); },
+    finish(out, crop, sharp, vig) { const f = fin.uniforms; f.uCrop.value.copy(crop); f.uSharp.value = sharp; f.uVig.value = vig; draw(renderer, finLite || fin, out); },
     probe(out, n, fill) { fill(probeU.uP.value); draw(renderer, probePass, out); },
     meter: () => M0,
     dispose() { free(); black.dispose(); M0.dispose(); M1.dispose(); for (const m of [meter, dofDown, dofTile, dofDilate, dofBlur, dofFill, down, up, rayMask, rayBlur, fin, probePass]) m.dispose(); },

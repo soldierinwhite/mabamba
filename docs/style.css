@@ -31,6 +31,14 @@ body:has(#ui:empty)::before{content:"";position:fixed;z-index:-1;left:20%;right:
 #fail h1{font:400 clamp(30px,6vw,52px)/1.1 var(--display);color:#ffc62e;margin:0;text-shadow:3px 3px 0 #06120d}
 #fail p{margin:0;max-width:34em}
 #fail button{font:400 20px/1 var(--display);background:var(--sun);color:var(--ink);border:0;border-radius:9px 12px 8px 13px;padding:15px 30px 14px;box-shadow:0 5px 0 #8d5f05;margin-top:10px;cursor:pointer}
+/* a controller: always show where you are, and no mouse pointer */
+.pad,.pad *{cursor:none!important}
+.pad #ui button.at{outline:4px solid var(--sun);outline-offset:3px}.pad #ui .go.at{outline-color:#fff}.pad #ui .page button.at{outline:4px solid var(--crim);outline-offset:1px}.pad #ui .neg.at{outline:none}
+.pad #fail button.at{outline:4px solid #fff;outline-offset:3px}
+/* a television is watched from the sofa, and may hide the outermost edge */
+.tv{--sl:38px;--sr:38px;--sb:26px;--st:24px}
+.tv .big{width:min(100%,290px)}
+.tv #ui .go:disabled{font-size:18px;padding:26px 16px 25px}
 #fail button:focus-visible{outline:3px solid #fff;outline-offset:3px}
 
 /* ---- loading ---- */

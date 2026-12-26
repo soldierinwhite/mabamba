@@ -138,7 +138,7 @@ export function buildModel({ seed = 1, scale = 1 } = {}) {
 // Bubbles that rise ahead of a surfacing otter and burst: the cue the player learns to watch for
 class Bubbles {
   constructor(scene, n = LV(26, 44, 60)) { this.n = n; this.b = Array.from({ length: n }, () => ({ x: 0, y: 0, z: 0, r: 0, t: 9, life: 1 })); this.i = 0; this.live = 0; this.m = new THREE.Matrix4();
-    this.mesh = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 10, 7), new THREE.MeshStandardMaterial({ color: '#cfd8d2', roughness: .04, metalness: .1, transparent: true, opacity: .5, depthWrite: false }), n); this.mesh.frustumCulled = false; this.mesh.visible = false; this.mesh.layers.set(1); scene.add(this.mesh); }
+    this.mesh = new THREE.InstancedMesh(new THREE.SphereGeometry(1, ...(quality.lite ? [5, 4] : [10, 7])), new THREE.MeshStandardMaterial({ color: '#cfd8d2', roughness: .04, metalness: .1, transparent: true, opacity: .5, depthWrite: false }), n); this.mesh.frustumCulled = false; this.mesh.visible = false; this.mesh.layers.set(1); scene.add(this.mesh); }
   add(x, z) { const o = this.b[this.i = (this.i + 1) % this.n]; o.x = x + (Math.random() - .5) * .16; o.z = z + (Math.random() - .5) * .16; o.r = .006 + Math.random() ** 2 * .017; o.t = 0; o.life = .7 + Math.random() * 1.3; this.live = 2.5; this.mesh.visible = true; }
   update(dt) { if (this.live <= 0) { this.mesh.visible = false; return; } this.live -= dt; for (let k = 0; k < this.n; k++) { const o = this.b[k]; o.t += dt; const u = o.t / o.life, s = u < 1 ? o.r * Math.min(1, u * 6) * (1 + (u > .93 ? (u - .93) * 6 : 0)) : 0; this.m.makeScale(s, s * .75, s).setPosition(o.x, s * .15 - .002, o.z); this.mesh.setMatrixAt(k, this.m); } this.mesh.instanceMatrix.needsUpdate = true; }
 }

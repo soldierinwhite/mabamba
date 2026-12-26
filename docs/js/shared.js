@@ -15,7 +15,7 @@ export const U = {                       // shared uniforms: reference these obj
   uPlayer:   { value: new THREE.Vector3() },
 };
 
-export const quality = { level: 2 };     // 0 low, 1 medium, 2 high. Set before modules are created.
+export const quality = { level: 2, lite: false };     // 0 low, 1 medium, 2 high. Set before modules are created.
 
 // deterministic random
 export function rng(seed = 1) {

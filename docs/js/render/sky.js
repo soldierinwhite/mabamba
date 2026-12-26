@@ -1,7 +1,7 @@
 // Sky: gradient, ray-marched cumulus and cirrus are baked into a panorama a strip at a time (two finished panoramas are cross-faded,
 // so a whole volumetric sky costs a fraction of a millisecond per frame). The dome adds sun, moon and stars at full resolution.
 import * as THREE from 'three';
-import { U, NOISE_GLSL } from '../shared.js';
+import { U, NOISE_GLSL, quality } from '../shared.js';
 import { FN, FOG, FOG_GLSL, LEAN } from './fog.js';
 import { P } from './palette.js';
 import { pass, draw, target, v } from './pass.js';
@@ -17,7 +17,12 @@ ${NOISE_GLSL}${FOG_GLSL}
 const float BASE = 1.25, TOP = 2.30;                                  // cloud layer, km
 float shell(float y, float h) { float a = h / 6371.; return (2. * h + h * a) / (y + sqrt(y * y + 2. * a + a * a)); } // distance to height h on a round earth
 float dens(vec3 p, float hi) {                                       // p.y 0..1 through the layer
-  vec2 w = p.xz + vec2(63., 28.) + vec2(uT * .004, uT * .0014);                // the offset picks a good sky for the opening view north
+  #ifdef NOISE_MAP
+  const vec2 AT = vec2(247., 260.);
+  #else
+  const vec2 AT = vec2(63., 28.);
+  #endif
+  vec2 w = p.xz + AT + vec2(uT * .004, uT * .0014);                // the offset picks a good sky for the opening view north
   float cov = vn3(vec3(w * .19, 3.)) * .42 + vn3(vec3(w * .60, 9.)) * .42 + vn3(vec3(w * 1.5, 5.)) * .16;
   cov = smoothstep(1. - uCover - .13, 1. - uCover + .22, cov);
   if (cov < .01) return 0.;
@@ -86,19 +91,43 @@ void main() {
   gl_FragColor = vec4(col + (h31(vec3(gl_FragCoord.xy, 1.)) - .5) * .004 * (.3 + col), uMask);
 }`;
 
+const DOME_LITE = /* glsl */`
+uniform sampler2D uA, uB; uniform float uK, uNight, uPix, uMoonUp, uMask, uDisc; uniform vec3 uSunD, uSunC, uMoonD; varying vec3 vD; varying vec2 vP;
+${NOISE_GLSL}
+void main() {
+  vec4 s = mix(texture2D(uA, vP), texture2D(uB, vP), uK); vec3 col = s.rgb; float T = s.a;
+  if (uDisc > .5) {
+    vec3 d = normalize(vD), q = d - uSunD; float a = length(q), e = max(uPix, .0006);
+    col += uSunC * (1. - smoothstep(.0105 - e, .0105 + e, a)) * T * T * smoothstep(-.012, .004, d.y);
+    if (uNight > .01) {
+      vec3 g = d * 170., id = floor(g), f = fract(g) - .5; float h = h31(id + 3.1);
+      if (h > .925) { float r = h31(id + 7.7), r2 = r * r, r4 = r2 * r2, ds = length(f - d * dot(f, d)) / 170., sz = max(.0007, uPix * .75); col += vec3(1.2, 1.3, 1.55) * smoothstep(sz * 1.6, 0., ds) * (.06 + 1.6 * r4 * r4 * r4 * r2) * min(1., .001 / sz) * T * T * uNight * smoothstep(.02, .22, d.y); }
+      float ma = length(d - uMoonD); col = mix(col, vec3(1.3, 1.25, 1.14), (1. - smoothstep(.0175 - e, .0175 + e, ma)) * T * uMoonUp);
+      col += vec3(.30, .38, .52) * (exp(-ma * 26.) * .55 + exp(-ma * 7.) * .16) * (.35 + .65 * T) * uMoonUp * uNight;
+    }
+  }
+  gl_FragColor = vec4(col, uMask);
+}`;
+// a dome whose corners carry the panorama coordinate, so no pixel needs an arc tangent; a skirt below the horizon keeps the haze colour
+function domeGeometry(n = 48, m = 20) {
+  const P = [], T = [], I = []; for (let j = -1; j <= m; j++) for (let i = 0; i <= n; i++) { const v = Math.max(0, j) / m, e = j < 0 ? -1.5 : v * v * Math.PI / 2, a = (i / n - .5) * Math.PI * 2; P.push(Math.cos(a) * Math.cos(e), Math.sin(e), Math.sin(a) * Math.cos(e)); T.push(i / n, v); }
+  for (let j = 0; j <= m; j++) for (let i = 0; i < n; i++) { const k = j * (n + 1) + i; I.push(k, k + 1, k + n + 1, k + 1, k + n + 2, k + n + 1); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(T, 2)); g.setIndex(I); return g;
+}
+
 export function createSky({ renderer, level }) {
-  const [W, H] = [[2048, 384], [2560, 512], [3584, 576]][level], opt = { wrapS: THREE.RepeatWrapping };
+  const lite = quality.lite, [W, H] = lite ? [1024, 256] : [[2048, 384], [2560, 512], [3584, 576]][level], opt = { wrapS: THREE.RepeatWrapping };
   let A = target(W, H, opt), B = target(W, H, opt), C = target(W, H, opt);
-  const bakeF = new Float32Array(FOG.length), bake = pass(BAKE, { uZen: v(new THREE.Color()), uMid: v(new THREE.Color()), uLit: v(new THREE.Color()), uShd: v(new THREE.Color()), uSun: v(new THREE.Vector3()), uGlowDir: v(new THREE.Vector3()), uCover: v(.45), uT: v(0), uJ: v(0), uNight: v(0), uF: v(bakeF) }, { defines: { STEPS: [40, 54, 66][level] } });
+  const bakeF = new Float32Array(FOG.length), bake = pass(BAKE, { uZen: v(new THREE.Color()), uMid: v(new THREE.Color()), uLit: v(new THREE.Color()), uShd: v(new THREE.Color()), uSun: v(new THREE.Vector3()), uGlowDir: v(new THREE.Vector3()), uCover: v(.45), uT: v(0), uJ: v(0), uNight: v(0), uF: v(bakeF), uNoise3: v(LEAN.noise) }, { defines: { STEPS: lite ? 20 : [40, 54, 66][level], ...(lite ? { STANDARD: 1, NOISE_MAP: 1 } : {}) } });
   const u = { uA: v(null), uB: v(null), uK: v(1), uNight: v(0), uPix: v(.001), uMoonUp: v(0), uMask: v(1), uDisc: v(1), uSunD: v(new THREE.Vector3()), uSunC: v(new THREE.Color()), uMoonD: v(P.moonDir), uHaze: v(P.hor), uF: v(FOG) };
-  const dome = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 16), new THREE.ShaderMaterial({ uniforms: u, side: THREE.BackSide, depthWrite: false, fragmentShader: DOME,
-    vertexShader: 'varying vec3 vD; void main(){ vD = position; vec4 p = projectionMatrix * vec4(mat3(viewMatrix) * position, 0.); gl_Position = p.xyww; }' }));
+  const dome = new THREE.Mesh(lite ? domeGeometry() : new THREE.SphereGeometry(1, 24, 16), new THREE.ShaderMaterial({ uniforms: u, side: lite ? THREE.DoubleSide : THREE.BackSide, depthWrite: false, fragmentShader: lite ? DOME_LITE : DOME,
+    vertexShader: lite ? 'varying vec3 vD; varying vec2 vP; void main(){ vD = position; vP = uv; vec4 p = projectionMatrix * vec4(mat3(viewMatrix) * position, 0.); gl_Position = p.xyww; }' : 'varying vec3 vD; void main(){ vD = position; vec4 p = projectionMatrix * vec4(mat3(viewMatrix) * position, 0.); gl_Position = p.xyww; }' }));
   dome.frustumCulled = false; dome.renderOrder = 900; dome.name = 'sky';         // after the opaque scene, so hidden sky costs nothing
 
   let done = 0, edge = 0, rolling = false, envDue = false, span = 60, bakedHour = -9, lastHour = -9, clock = 0, rate = 0;
   function begin(hour) {
     const b = bake.uniforms; b.uZen.value.copy(P.zen); b.uMid.value.copy(P.mid); b.uLit.value.copy(P.lit); b.uShd.value.copy(P.shd); b.uCover.value = P.cover; b.uNight.value = P.night;
-    b.uSun.value.copy(P.moonUp > .8 ? P.moonDir : P.sunDir); b.uGlowDir.value.copy(P.glowDir); b.uT.value = clock * .5 + hour * 90; b.uJ.value = b.uJ.value ? 0 : .5; bakeF.set(FOG); bakedHour = hour; done = edge = 0; span = rate > .05 ? [64, 48, 40][level] : [400, 280, 230][level];
+    b.uSun.value.copy(P.moonUp > .8 ? P.moonDir : P.sunDir); b.uGlowDir.value.copy(P.glowDir); b.uT.value = clock * .5 + hour * 90; b.uJ.value = b.uJ.value ? 0 : .5; bakeF.set(FOG); bakedHour = hour; done = edge = 0; span = rate > .05 ? [64, 48, 40][level] : lite ? 600 : [400, 280, 230][level];
   }
   function strip(x0, x1) { C.scissorTest = true; C.scissor.set(x0, 0, x1 - x0, H); draw(renderer, bake, C); }
   function swap() { const a = A; A = B; B = C; C = a; u.uA.value = A.texture; u.uB.value = B.texture; }
@@ -109,7 +138,7 @@ export function createSky({ renderer, level }) {
     fragmentShader: `uniform sampler2D uA, uB; uniform float uK; uniform vec3 uGround; varying vec3 vD; ${PANO_GLSL}
     void main(){ vec3 d = normalize(vD); vec3 s = min(pano(uA, uB, uK, normalize(vec3(d.x, abs(d.y) + .02, d.z))).rgb, vec3(1.6)); // reeds hide the lowest sky; below lies dark water
       vec3 low = mix(uGround, s * .30, .35); gl_FragColor = vec4(mix(low, s, smoothstep(-.02, .30, d.y)), 1.); }` })));
-  const pm = new THREE.PMREMGenerator(renderer); let envT = null, envHour = -9;
+  const pm = new THREE.PMREMGenerator(renderer); let envT = null, envHour = -9, pmHour = -9;
   // the same light boiled down to six colours, one per direction, for the lean materials; read back once per bake, without waiting for it except at the start
   let six = null, sixes = null, first = true;
   function sixColours() {
@@ -121,7 +150,7 @@ export function createSky({ renderer, level }) {
   }
   function environment(scene, hour) {
     envU.uGround.value.copy(P.sun).multiplyScalar(.035).multiply(new THREE.Color(.8, 1, .45)).add(new THREE.Color().copy(P.hor).multiplyScalar(.07)); envHour = hour;
-    cubeCam.update(renderer, envScene); envT = pm.fromCubemap(cube.texture, envT); scene.environment = envT.texture; if (LEAN.on) sixColours();
+    cubeCam.update(renderer, envScene); if (!lite || !envT || Math.abs(hour - pmHour) > .7) { pmHour = hour; envT = pm.fromCubemap(cube.texture, envT); scene.environment = envT.texture; } if (LEAN.on) sixColours();
   }
   return {
     dome, u, get ready() { return bakedHour > 0; },

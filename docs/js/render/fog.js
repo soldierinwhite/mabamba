@@ -1,6 +1,7 @@
 // Atmosphere shared by every material. Importing this file patches three's fog chunks (do it before any material compiles).
 // All values travel in one vec4 array inside the standard `fogDensity` uniform, so built-in materials need no onBeforeCompile.
 import * as THREE from 'three';
+import { quality } from '../shared.js';
 
 export const FN = 14, FOG = new Float32Array(FN * 4);  // vec4s, layout below
 export const FOG_GLSL = /* glsl */`
@@ -72,10 +73,11 @@ export const LEAN = { on: false };
 export const SKY_LIGHT = /* glsl */`vec3 skyLight(vec3 n, vec4 F[${FN}]) { vec3 q = n * n; return q.x * F[n.x > 0. ? 6 : 7].rgb + q.y * F[n.y > 0. ? 8 : 9].rgb + q.z * F[n.z > 0. ? 10 : 11].rgb; }`;
 export function lean() {
   if (LEAN.on) return; LEAN.on = true;
+  if (quality.lite) C.alphatest_fragment = '#ifdef USE_ALPHATEST\nif ( diffuseColor.a < alphaTest + .5 * fwidth( diffuseColor.a ) ) discard;\n#endif'; // one sample per pixel: a plain cut
   // the 3D noise behind wood, paint and skin becomes a texture: red is one slice, green the next one up (the same grid, moved by 37, 17)
   const N = 256, a = new Uint8Array(N * N), d = new Uint8Array(N * N * 2); let s = 9; for (let i = 0; i < a.length; i++) { s = (s * 16807) % 2147483647; a[i] = s >> 11; }
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { d[(y * N + x) * 2] = a[y * N + x]; d[(y * N + x) * 2 + 1] = a[(y + 17) % N * N + (x + 37) % N]; }
-  const t = new THREE.DataTexture(d, N, N, THREE.RGFormat); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true;
+  const t = new THREE.DataTexture(d, N, N, THREE.RGFormat); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true; LEAN.noise = t;
   for (const k of ['standard', 'physical']) THREE.ShaderLib[k].uniforms.uNoise3 = { value: t }; C.common += '\n#define NOISE_MAP';
   C.fog_pars_vertex = `#ifdef USE_FOG
   varying vec4 vFog;

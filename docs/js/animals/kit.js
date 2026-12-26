@@ -3,7 +3,7 @@
 // Convention: metres, +y up, the animal faces +z, its own left is +x, origin on the ground between the feet.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { NOISE_GLSL, U, noise2 } from '../shared.js';
+import { NOISE_GLSL, U, noise2, quality } from '../shared.js';
 export { mergeGeometries, noise2 };
 
 const col = c => c instanceof THREE.Color ? c : new THREE.Color(c); // hex/css are sRGB in, linear stored
@@ -71,6 +71,7 @@ function field(ps, x, y, z) {
    spread    how far bone influence bleeds across joints in metres (default 2.5 cells).
    Returns BufferGeometry with position, normal, color (+ skinIndex, skinWeight). */
 export function sculpt(prims, { cell = 0.02, displace, paint, rig, spread, colorSpread } = {}) {
+  if (quality.lite) cell *= 1.35;
   const ps = compile(prims), kmax = Math.max(...ps.map(p => p.k)), [lo, hi] = bounds(ps, cell * 2.5 + kmax * .3);
   const nx = Math.ceil((hi[0] - lo[0]) / cell) + 1, ny = Math.ceil((hi[1] - lo[1]) / cell) + 1, nz = Math.ceil((hi[2] - lo[2]) / cell) + 1;
   if (nx * ny * nz > 9e6) throw new Error(`sculpt: grid ${nx}x${ny}x${nz} too fine, raise cell`);

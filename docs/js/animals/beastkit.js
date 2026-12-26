@@ -95,6 +95,7 @@ gl_FragColor=vec4(c,a);
    no Math.hypot, solids culled per block, normals taken from the mesh. box: [lo, hi] limits the region, so one set of solids can be meshed
    fine in one place and coarse in another with surfaces that meet. */
 export function sculpt(prims, { cell, displace, paint, rig, spread = cell * 2.5, colorSpread = cell * 1.2, box } = {}) {
+  if (quality.lite && !box) cell *= 1.35; // (boxed pieces must meet their neighbours exactly)
   const ps = prims.flat(9).map(p => compile(p, rig)), kmax = Math.max(...ps.map(p => p.k)), pad = cell * 2.5 + kmax * .3, lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
   for (const p of ps) if (!p.sub) for (let i = 0; i < 3; i++) { lo[i] = Math.min(lo[i], p.lo[i] - pad); hi[i] = Math.max(hi[i], p.hi[i] + pad); }
   if (box) for (let i = 0; i < 3; i++) { lo[i] = Math.max(lo[i], box[0][i]); hi[i] = Math.min(hi[i], box[1][i]); }
@@ -230,4 +231,4 @@ export function standIn(near, low, camera) {
   return f => { far = f; near.visible = !f; };
 }
 // distance corrected for zoom: what matters is size on screen
-export const apparent = (d, camera) => d * Math.tan(camera.fov * Math.PI / 360) * 1.66;
+export const apparent = (d, camera) => d * Math.tan(camera.fov * Math.PI / 360) * (quality.lite ? 2.9 : 1.66);

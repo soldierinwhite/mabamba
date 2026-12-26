@@ -1,7 +1,7 @@
 // Small life that keeps the swamp breathing: dragonflies, butterflies, midges, dust, fireflies, flocks, swallows,
 // a weaver colony over the water, a hovering pied kingfisher and jumping fish. Insects move on the GPU, birds on the CPU.
 import * as THREE from 'three';
-import { U, rng, lerp, clamp, smooth, damp, angleDelta, noise2 } from '../shared.js';
+import { U, rng, lerp, clamp, smooth, damp, angleDelta, noise2, quality } from '../shared.js';
 import { Geo, V, curve } from './geo.js';
 import { patch, WIND } from './mats.js';
 import * as T from './trees.js';
@@ -24,7 +24,7 @@ export function createAmbient(ctx) {
 
   // ---- dragonflies: hover, dart, hover ----
   {
-    const n = [10, 18, 30][q], body = new Geo(), wings = new Geo(), K = [.012, .012, .014];
+    const n = quality.lite ? 5 : [10, 18, 30][q], body = new Geo(), wings = new Geo(), K = [.012, .012, .014];
     body.tube([V(0, 0, .010), V(0, .001, .001), V(0, 0, -.008), V(0, -.001, -.030), V(0, -.0005, -.047), V(0, 0, -.050)], [.0028, .0040, .0030, .0014, .0018, .0006], { sides: 6, col: (u, t) => t < .35 ? [.05, .16, .20] : (t * 14 % 1 < .3 ? K : [.02, .30, .55]) });
     body.loft(7, 5, (u, v, o) => { const p = (v - .5) * Math.PI; o.set(Math.cos(p) * Math.cos(u * TAU) * .0042, Math.sin(p) * .003, .0125 + Math.cos(p) * Math.sin(u * TAU) * .003); }, { col: [.10, .24, .10] });
     for (const s of [1, -1]) for (const [z, l, w, id] of [[.004, .037, .0085, 1], [-.003, .035, .0105, -1]]) { const R = []; for (let i = 0; i <= 5; i++) { const t = i / 5, c = z + t * .006 * id, h = w * Math.sin(Math.PI * Math.pow(lerp(.10, .97, t), .8)) * .5; R.push([V(s * (.002 + t * l), .003, c - h), V(s * (.002 + t * l), .003, c + h)]); } wings.strip(R, { moss: t => id * (.02 + t), nrm: V(0, 1, 0), u: [0, 1], v: [0, 1] }); }
@@ -47,7 +47,7 @@ void main(){float per=2.1+home.w*2.2,k=uTime/per+home.w*97.,i=floor(k),f=fract(k
 
   // ---- butterflies: African monarchs and a few pale grass butterflies ----
   {
-    const n = [8, 14, 24][q], c = document.createElement('canvas'); c.width = 256; c.height = 128; const x = c.getContext('2d');
+    const n = quality.lite ? 5 : [8, 14, 24][q], c = document.createElement('canvas'); c.width = 256; c.height = 128; const x = c.getContext('2d');
     const half = (ox, a, b, edge, spot) => { x.save(); x.translate(ox, 0); // one wing pair, body at the left, head up
       const fore = () => { x.beginPath(); x.moveTo(2, 58); x.bezierCurveTo(30, 18, 82, 2, 120, 6); x.bezierCurveTo(126, 18, 112, 44, 92, 60); x.bezierCurveTo(60, 72, 24, 70, 2, 62); }, hind = () => { x.beginPath(); x.moveTo(2, 58); x.bezierCurveTo(40, 54, 86, 58, 92, 82); x.bezierCurveTo(88, 110, 58, 124, 34, 118); x.bezierCurveTo(14, 104, 4, 80, 2, 62); };
       hind(); x.fillStyle = edge; x.fill(); x.save(); x.clip(); x.translate(4, 60); x.scale(.86, .86); x.translate(-4, -58); hind(); x.fillStyle = b; x.fill(); x.restore(); fore(); x.fillStyle = edge; x.fill(); x.save(); x.clip(); x.translate(2, 58); x.scale(.93, .86); x.translate(-2, -56); fore(); x.fillStyle = a; x.fill(); if (spot) { x.setTransform(1, 0, 0, 1, ox, 0); x.fillStyle = edge; x.beginPath(); x.moveTo(74, 0); x.lineTo(128, 0); x.lineTo(128, 60); x.lineTo(92, 46); x.fill(); x.fillStyle = '#f5efe2'; for (const [u, v, s] of [[84, 14, 6], [90, 23, 6], [94, 33, 5], [108, 13, 3], [112, 22, 3], [106, 38, 2.5]]) { x.beginPath(); x.ellipse(u, v, s * 1.5, s * .8, -.6, 0, 7); x.fill(); } } x.restore();
@@ -70,7 +70,7 @@ void main(){float s=home.w*91.,t=uTime*(.75+home.w*.5),gl=smoothstep(.2,.7,sin(t
   const R4 = n => Array.from({ length: n * 4 }, () => r());
 
   // ---- dust and pollen drifting round the boat, bright against the sun ----
-  {
+  if (!quality.lite) {
     const n = [110, 240, 400][q], u = { ...fogU(), ...LIGHT, ...WIND, uPx: px, uA: { value: 1 } };
     const p = points(n, { s: [R4(n), 4] }, new THREE.ShaderMaterial({ fog: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, defines: { FOG_ADDITIVE: 1 }, uniforms: u, vertexShader: 'attribute vec4 s;uniform float uTime,uPx;uniform vec3 uWind;varying float vA;\nuniform vec3 uSunDir;' + PV + `void main(){vec3 B=vec3(16.,4.2,16.),c=cameraPosition;c.y=2.2;vec3 w=s.xyz*B+vec3(uWind.x,0.,uWind.y)*uTime*(.10+.12*s.w)+vec3(sin(uTime*.31+s.w*40.),sin(uTime*.23+s.x*50.)*.6,cos(uTime*.27+s.y*30.))*.35;
  w=mod(w-c+B*.5,B)-B*.5+c;vec4 mvPosition=viewMatrix*vec4(w,1.);gl_Position=projectionMatrix*mvPosition;float d=-mvPosition.z,z=(.0035+.006*s.w*s.w)*uPx*projectionMatrix[1][1]/max(d,.1);gl_PointSize=clamp(z,1.4,14.);
@@ -78,7 +78,7 @@ void main(){float s=home.w*91.,t=uTime*(.75+home.w*.5),gl=smoothstep(.2,.7,sin(t
     updates.push((dt, t, env) => { u.uA.value = 1 - U.uNight.value; p.visible = u.uA.value > .05; });
   }
   // ---- midges: dancing columns over the water in the low sun ----
-  {
+  if (!quality.lite) {
     const k = 5, n = [24, 50, 80][q] * k, a = R4(n), id = Array.from({ length: n }, (_, i) => i % k), C = Array.from({ length: k }, () => new THREE.Vector4()), homes = scatter(260, (x, z, s) => s < -.8 && s > -2.6, () => lerp(1.3, 2.1, r())), u = { ...fogU(), ...LIGHT, uTime: U.uTime, uPx: px, uC: { value: C }, uA: { value: 0 } };
     const p = points(n, { s: [a, 4], id: [id, 1] }, new THREE.ShaderMaterial({ fog: true, transparent: true, depthWrite: false, uniforms: u, vertexShader: `attribute vec4 s;attribute float id;uniform float uTime,uPx;uniform vec4 uC[${k}];uniform vec3 uSunDir;varying float vA,vG;\n` + PV + `void main(){vec4 c=uC[int(id+.5)];float t=uTime*(1.6+s.w*1.8);vec3 o=vec3(sin(t*1.7+s.x*60.)*sin(t*.41+s.y*20.),sin(t*2.9+s.y*50.)*.6+sin(t*.6+s.z*30.)*.8,cos(t*1.9+s.z*60.)*sin(t*.53+s.x*20.));o*=vec3(.42,.62,.42)*(.4+.9*s.w);
  vec3 w=c.xyz+o;vec4 mvPosition=viewMatrix*vec4(w,1.);gl_Position=projectionMatrix*mvPosition;float z=.0075*uPx*projectionMatrix[1][1]/max(-mvPosition.z,.2);gl_PointSize=clamp(z,1.5,9.);vA=min(1.,z/1.5)*c.w;vG=pow(max(dot(normalize(w-cameraPosition),uSunDir),0.),3.);` + FV + '}', fragmentShader: PF + LIT + 'uniform float uA;varying float vA,vG;void main(){float d=length(gl_PointCoord-.5)*2.;gl_FragColor=vec4(mix(uSkyColor*.10,uSunColor*.42,vG),smoothstep(1.,.35,d)*vA*uA*(.45+.5*vG));' + FF + '}' }));
@@ -117,7 +117,7 @@ void main(){float s=home.w*91.,t=uTime*(.75+home.w*.5),gl=smoothstep(.2,.7,sin(t
 
   // swallows hunt low over open water near the boat
   {
-    const n = [4, 7, 11][q], B = birds(birdGeo({ L: .15, B: .017, span: .33, chord: .052, sweep: .085, tail: .075, fork: true, head: .015, bill: .006, point: 1.6, mask: -.2, cols: { back: [.010, .018, .055], belly: [.52, .43, .34], wing: [.014, .018, .036], tip: [.010, .012, .022], head: [.010, .018, .055], face: [.30, .07, .025], bill: [.01, .01, .01], tail: [.012, .016, .036] } }), n);
+    const n = quality.lite ? 3 : [4, 7, 11][q], B = birds(birdGeo({ L: .15, B: .017, span: .33, chord: .052, sweep: .085, tail: .075, fork: true, head: .015, bill: .006, point: 1.6, mask: -.2, cols: { back: [.010, .018, .055], belly: [.52, .43, .34], wing: [.014, .018, .036], tip: [.010, .012, .022], head: [.010, .018, .055], face: [.30, .07, .025], bill: [.01, .01, .01], tail: [.012, .016, .036] } }), n);
     const S = Array.from({ length: n }, (_, i) => ({ p: V((r() - .5) * 40, 3 + r() * 3, 120 + r() * 30), yaw: r() * TAU, pitch: 0, roll: 0, goal: V(), wait: 0, ph: r() * 9, sp: lerp(8, 11.5, r()), glide: 0 })), fresh = s => { for (let k = 0; k < 14; k++) { const a = Math.random() * TAU, d = lerp(6, 38, Math.random()); s.goal.set(cam.x + Math.cos(a) * d, Math.random() < .55 ? lerp(.22, .9, Math.random()) : lerp(1.5, 7, Math.random()), cam.z + Math.sin(a) * d); if (shore(s.goal.x, s.goal.z) < -2.5) break; } s.wait = 5; };
     updates.push((dt, t, env) => { const on = env.hour > 6.1 && env.hour < 19; B.m.visible = on; if (!on) return;
       for (let i = 0; i < n; i++) { const s = S[i]; if ((s.p.x - cam.x) ** 2 + (s.p.z - cam.z) ** 2 > 8100) { const a = Math.random() * TAU; s.p.set(cam.x + Math.cos(a) * 70, 12, cam.z + Math.sin(a) * 70); fresh(s); } const dx = s.goal.x - s.p.x, dz = s.goal.z - s.p.z, D = Math.hypot(dx, dz); if (D < 2.5 || (s.wait -= dt) < 0) { if (s.goal.y < .35 && D < 2.5 && Math.random() < .5) { view.ripple?.(s.p.x, s.p.z, .12, .18); s.goal.y = 2; } fresh(s); }
@@ -152,7 +152,7 @@ void main(){float s=home.w*91.,t=uTime*(.75+home.w*.5),gl=smoothstep(.2,.7,sin(t
     }
     const n = [2, 4, 5][q], Y = [.62, .42, .015], B = birds(birdGeo({ fine: 1, eye: [.30, .05, .01], L: .125, B: .021, span: .23, chord: .055, sweep: .02, tail: .042, head: .0155, bill: .014, rise: .006, mask: .55, tipAt: .55, cols: { back: [.36, .32, .04], belly: Y, wing: [.20, .19, .05], tip: [.05, .045, .03], head: Y, face: [.02, .016, .012], bill: [.02, .02, .02], tail: [.17, .16, .04] } }), n * sites.length);
     const D = sites.flatMap(S => Array.from({ length: n }, () => ({ S, p: (S.perch[r() * S.perch.length | 0] || S.p).clone(), from: V(), to: V(), t: 1, d: 1, hold: r() * 3, yaw: r() * TAU, cling: false, nest: null, ph: r() * 9 }))), v = V();
-    updates.push((dt, t, env) => { const day = env.hour > 6.2 && env.hour < 18.9; B.m.visible = day && sites.some(S => S.p.distanceToSquared(cam) < 8100); if (!B.m.visible) return;
+    updates.push((dt, t, env) => { const day = env.hour > 6.2 && env.hour < 18.9; B.m.visible = day && sites.some(S => S.p.distanceToSquared(cam) < (quality.lite ? 700 : 8100)); if (!B.m.visible) return;
       D.forEach((b, i) => { if (b.t < 1) { b.t = Math.min(1, b.t + dt / b.d); const e = b.t; v.lerpVectors(b.from, b.to, e); v.y += Math.sin(e * Math.PI) * .35 * b.d; b.yaw += angleDelta(b.yaw, Math.atan2(v.x - b.p.x, v.z - b.p.z)) * Math.min(1, dt * 10); if (b.t > .9 && b.cling) b.yaw += angleDelta(b.yaw, Math.atan2(-Math.cos(b.nest.a), -Math.sin(b.nest.a))) * Math.min(1, dt * 14); b.p.copy(v); B.put(i, b.p, b.yaw, e > .85 && b.cling ? -(e - .85) * 6 : -.15, 0, Math.sin(t * 62 + b.ph) * .95); return; }
         b.hold -= dt; if (b.hold < 0) { b.from.copy(b.p); b.cling = Math.random() < .68; if (b.cling) { b.nest = b.S.nests[Math.random() * b.S.nests.length | 0]; b.to.set(b.nest.e.x + Math.cos(b.nest.a) * .045, b.nest.e.y + .01, b.nest.e.z + Math.sin(b.nest.a) * .045); } else { b.to.copy(b.S.perch[Math.random() * b.S.perch.length | 0] || b.S.p); } b.d = Math.max(.35, b.from.distanceTo(b.to) / 3.2); b.t = 0; b.hold = lerp(1.6, 6, Math.random()); }
         const fl = b.cling && Math.sin(t * 1.3 + b.ph) > .25; B.put(i, b.p, b.yaw + (b.cling ? 0 : Math.round(Math.sin(t * .8 + b.ph) * 1.6) * .5), b.cling ? -.95 + .1 * Math.sin(t * 7 + b.ph) : -.35 + .05 * Math.round(Math.sin(t * 2.1 + b.ph) * 2), b.cling ? .15 * Math.sin(t * 2 + b.ph) : 0, fl ? .5 + Math.sin(t * 60) * .55 : 0, fl ? .25 : 1); }); B.done(); });

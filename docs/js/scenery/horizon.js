@@ -1,12 +1,12 @@
 // Beyond the papyrus: lone trees, palms and islands of forest as lit impostors, and three ranges of soft hills.
 import * as THREE from 'three';
-import { U, rng, lerp, clamp, smooth, noise2 } from '../shared.js';
+import { U, rng, lerp, clamp, smooth, noise2, quality } from '../shared.js';
 import { Geo, V } from './geo.js';
 import { bakeMaterial } from './bake.js';
 import { patch, LEAF_LIGHT } from './mats.js';
 import * as T from './trees.js';
 
-export function createHorizon({ q, baker, tex, atlas, layout, root }) {
+export function createHorizon({ q, baker, tex, atlas, layout, root, camera }) {
   // ---- photograph a few of our own trees from the side, colour and normal ----
   const flat = () => 0, S = q === 2 ? 512 : 256, kinds = [
     { w: 19, h: 19, make: (o, r) => T.fig(o, { x: 0, z: 0, h: 15, spread: 8.4, rnd: r, height: flat, detail: .5, far: true }) },
@@ -46,16 +46,24 @@ export function createHorizon({ q, baker, tex, atlas, layout, root }) {
     frag: [['#include <lights_physical_pars_fragment>', LEAF_LIGHT], ['#include <normal_fragment_begin>', 'float faceDirection=1.;vec4 nq=texture2D(uNrm,vMapUv);vec3 nt=nq.xyz/max(nq.a,.04)*2.-1.;vec3 normal=normalize(mat3(viewMatrix)*(vR*nt.x*vFlip+vec3(0.,nt.y,0.)+vF*max(nt.z,.05)));vec3 nonPerturbedNormal=normal;']],
   });
   const trees = new THREE.Mesh(g, m); trees.frustumCulled = false; trees.name = 'far-trees'; root.add(trees);
+  let island = null; if (quality.lite) { // the whole of Fig island as painted trees, shown until you come near
+    const I = layout.ISLAND; for (const k in A) A[k].length = 0; let n = 0; const one = (x, z, k, s) => { put(x, z, k, s); A.pos[A.pos.length - 2] = layout.height(x, z) - .4; n++; };
+    for (const [x, z, h] of layout.SITES.figTrees) one(x, z, 0, h / 15);
+    for (let i = 0; i < 26; i++) { const a = (i + r() * .7) / 26 * 6.283, d = i % 2 ? 30 : 21; one(I.x + Math.cos(a) * d, I.z + Math.sin(a) * d, i % 2 ? [3, 4, 5, 3][i >> 1 & 3] : [2, 3, 0][i % 3], i % 2 ? lerp(.45, .75, r()) : lerp(.65, .85, r())); }
+    const g2 = g.clone(); for (const [k, a, s] of [['iPos', A.pos, 3], ['iCell', A.cell, 4], ['iSize', A.size, 2], ['iTint', A.tint, 3]]) g2.setAttribute(k, new THREE.InstancedBufferAttribute(new Float32Array(a), s)); g2.instanceCount = n;
+    island = new THREE.Mesh(g2, m); island.name = 'far-island'; island.frustumCulled = false; root.add(island);
+    island.onBeforeRender = (r, s, c) => { g2.instanceCount = c === camera && !island.userData.eye ? 0 : n; }; // near the island the eye gets the real trees, the reflection keeps the painted ones
+  }
 
   // ---- hills: old, rounded, the farther the bluer ----
-  const hg = new Geo(), HILLS = [[600, 14, 34, 3.1, 11], [860, 30, 66, 5.7, 7], [1180, 70, 96, 9.3, 5]], N = [120, 200, 280][q];
+  const hg = new Geo(), HILLS = [[600, 14, 34, 3.1, 11], [860, 30, 66, 5.7, 7], [1180, 70, 96, 9.3, 5]], N = quality.lite ? 72 : [120, 200, 280][q], HV = quality.lite ? 3 : 6;
   HILLS.forEach(([R, lo, amp, s, f], k) => {
     const h = a => { const X = Math.cos(a) * f * .5 + s, Z = Math.sin(a) * f * .5 + s * 2; let v = 0; for (const [w, o] of [[1, 0], [.45, 4.1], [.16, 9.7]]) v += w * (1 - Math.pow(Math.abs(noise2(X * (1 + o * .55) + o, Z * (1 + o * .55)) * 2 - 1), 1.5)); return lo + amp * smooth(.45, 1.55, v) * (.75 + .5 * noise2(X * .7 + 3, Z * .7)); };
-    hg.loft(N, 6, (u, v, o) => { const a = u * Math.PI * 2, H = h(a), t = v; const rr = R + t * H * 2.2; o.set(Math.cos(a) * rr, -4 + (H + 4) * Math.sin(t * Math.PI / 2) * (1 - .12 * Math.pow(1 - t, 2) * noise2(a * 60, t * 4)), Math.sin(a) * rr); }, { uv: [Math.round(R / 90), 2], col: [[.050, .075, .030], [.050, .073, .038], [.050, .070, .046]][k], dir: -1 });
+    hg.loft(N, HV, (u, v, o) => { const a = u * Math.PI * 2, H = h(a), t = v; const rr = R + t * H * 2.2; o.set(Math.cos(a) * rr, -4 + (H + 4) * Math.sin(t * Math.PI / 2) * (1 - .12 * Math.pow(1 - t, 2) * noise2(a * 60, t * 4)), Math.sin(a) * rr); }, { uv: [Math.round(R / 90), 2], col: [[.050, .075, .030], [.050, .073, .038], [.050, .070, .046]][k], dir: -1 });
   });
   const hm = patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide }), 'hills', { pars: 'varying vec3 vW;', vert: 'vW=position;', fpars: 'uniform sampler2D uNz;varying vec3 vW;', uniforms: { uNz: { value: tex.noise.map } },
     map: '{float n=texture2D(uNz,vW.xz*.0021+vW.y*.004).r,f=texture2D(uNz,vec2(atan(vW.z,vW.x)*14.,vW.y*.05)).g;float c=texture2D(uNz,vec2(atan(vW.z,vW.x)*5.,vW.y*.012)).r;diffuseColor.rgb*=mix(vec3(.55,.66,.52),vec3(1.55,1.35,.85),smoothstep(.40,.60,n*.5+c*.5))*(.45+1.1*f)*(.7+.6*c);}' });
   hm.defines = { ...hm.defines, FOG_THIN: '' }; // less haze than their distance would give, or they would vanish
   const hills = new THREE.Mesh(hg.build(), hm); hills.name = 'hills'; hills.frustumCulled = false; root.add(hills);
-  return { trees, hills, update() {} };
+  return { trees, hills, island, update() {} };
 }

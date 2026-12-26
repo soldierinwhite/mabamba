@@ -5,6 +5,7 @@ import * as layout from './layout.js';
 import { SPECIES, byId, lower } from './species.js';
 import { createPhotographer } from './photo.js';
 import { createApp } from './app.js';
+import { createPad, pad } from './pad.js';
 import { shelf, clean, toFile, fromFile } from './trips.js';
 
 const Q = new URLSearchParams(location.search), DEV = Q.has('dev'); // ?dev&hour=8&cam=x,y,z,tx,ty,tz&fov=40&only=render,flora&q=2
@@ -35,7 +36,7 @@ const store = {
   clear() { forget(KEY); for (const s in byId) forget(PIC + s); kept.clear(); fit = 0; },
 };
 const saved = store.read(); if (!(Number.isFinite(saved.pos?.x) && Number.isFinite(saved.pos?.z) && Number.isFinite(saved.pos?.heading))) saved.pos = null;
-const calm = matchMedia('(prefers-reduced-motion: reduce)'), fingers = () => matchMedia('(pointer: coarse)').matches || !!document.querySelector('.pl-touch');
+const calm = matchMedia('(prefers-reduced-motion: reduce)'), fingers = () => !pad.on && (matchMedia('(pointer: coarse)').matches || !!document.querySelector('.pl-touch'));
 function fail(text) { const f = document.getElementById('fail'); f.hidden = false; f.querySelector('p').textContent = text; const b = f.querySelector('button'); b.onclick = () => location.reload(); b.focus(); }
 const game = window.game = { hour: num(saved.hour, 6.4), day: num(saved.day, 1), photos: saved.photos || {}, seen: saved.seen || {}, shots: num(saved.shots, 0), finished: saved.finished || false, kept: !!saved.kept, mode: 'title', settings: { quality: 'auto', sound: true, ...saved.settings } };
 if (Q.has('hour')) game.hour = +Q.get('hour');
@@ -48,7 +49,8 @@ async function boot() {
   await step(.03, 'Loading the light');
   const canvas = document.getElementById('view'), scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, .05, 1400); camera.layers.enable(1); scene.add(camera);
   const R = await import('./render.js');
-  quality.level = Q.has('q') ? clamp(+Q.get('q') | 0, 0, 2) : LEVELS[game.settings.quality] ?? R.guessQuality(); if (!quality.level) R.lean();
+  quality.level = Q.has('q') ? clamp(+Q.get('q') | 0, 0, 2) : LEVELS[game.settings.quality] ?? R.guessQuality(); if (pad.tv && game.settings.quality === 'auto' && !Q.has('q')) quality.level = 0;
+  quality.lite = Q.has('lite') || !quality.level && game.settings.quality === 'auto' && !Q.has('q') && R.guessLite(pad.tv); if (quality.lite) quality.level = 0; if (!quality.level) R.lean();
   const view = R.createView({ canvas, scene, camera }); let dead = false; addEventListener('gl-lost', () => { dead = true; });
   const refit = () => { camera.aspect = Math.max(1, innerWidth) / Math.max(1, innerHeight); camera.updateProjectionMatrix(); view.resize(innerWidth, innerHeight); }; addEventListener('resize', refit); refit(); // from the start: windows change size while loading too
   view.setHour(game.hour); const lit = view.open();
@@ -136,12 +138,12 @@ async function boot() {
   }
   // the first animal within reach: say what it is, where it is and what to do
   function firstAnimal() {
-    let best = null; for (const a of animals) if (a.dist < 38 && a.dist > 3 && a.visible > .5 && !(best?.dist < a.dist) && openTo(a.group.position)) best = a; if (!best || player.raised) return; game.seen.coach = 1;
+    let best = null; for (const a of animals) if (a.dist < (quality.lite ? Math.max(14, Math.min(38, a.size * 55)) : 38) && a.dist > 3 && a.visible > .5 && !(best?.dist < a.dist) && openTo(a.group.position)) best = a; if (!best || player.raised) return; game.seen.coach = 1;
     const p = best.group.position, d = angleDelta(player.heading, Math.atan2(player.pos.x - p.x, player.pos.z - p.z)), side = Math.abs(d) < .35 ? 'ahead of us' : Math.abs(d) > 2.4 ? 'behind us' : d > 0 ? 'on the left' : 'on the right', name = lower(byId[best.id]);
-    ui.say(`Look, ${/^[aeiou]/i.test(name) ? 'an' : 'a'} ${name}, ${side}. Face it and ${fingers() ? 'tap the camera button' : 'press Space'} to raise your camera.`);
+    ui.say(`Look, ${/^[aeiou]/i.test(name) ? 'an' : 'a'} ${name}, ${side}. Face it and ${pad.on ? `press ${pad.remote ? 'OK' : pad.name.a}` : fingers() ? 'tap the camera button' : 'press Space'} to raise your camera.`);
   }
   const openTo = p => { for (let k = .1; k < .9; k += .1) if (layout.shore(lerp(player.pos.x, p.x, k), lerp(player.pos.z, p.z, k)) > .8) return false; return true; }; // no wall of papyrus in between
-  function firstLook() { if (count() || game.seen.lens) return; game.seen.lens = 1; ui.say(fingers() ? 'Zoom with the slider. When the brackets turn yellow, press the big button.' : 'Zoom with the wheel. When the brackets turn yellow, click to take the picture.', true); }
+  function firstLook() { if (count() || game.seen.lens) return; game.seen.lens = 1; ui.say(pad.on ? pad.remote ? 'Aim with the arrows, and hold OK to zoom. When the brackets turn yellow, press OK.' : `Zoom with ${pad.name.l1} and ${pad.name.r1}. When the brackets turn yellow, press ${pad.name.a}.` : fingers() ? 'Zoom with the slider. When the brackets turn yellow, press the big button.' : 'Zoom with the wheel. When the brackets turn yellow, click to take the picture.', true); }
   function hint() {
     const left = SPECIES.filter(s => !game.photos[s.id]); if (!left.length) { const s = SPECIES.find(s => !game.photos[s.id].special); return s ? `Every animal is in the notebook. We could still wait for a special moment: ${lower(s)}, ${s.special.toLowerCase()}.` : null; }
     const near = left.map(s => { const c = layout.PLACES.find(p => p.name === s.place); return { s, c, d: Math.hypot(c.x - player.pos.x, c.z - player.pos.z) }; }).sort((a, b) => a.d + a.s.level * 25 - b.d - b.s.level * 25)[0];
@@ -152,7 +154,7 @@ async function boot() {
   game.fled = name => { if (scared > 0) return; scared = 25; ui.say(name ? `Gone. ${name} heard us. Slower next time.` : 'Gone. Slower next time.'); };
 
   // ---- input wiring ----
-  const app = createApp({ touch: fingers, back: () => { if (game.mode === 'title') { const was = ui.reading?.(); ui.journal(false); return !!was; } if (game.mode === 'finale') { ui.closeFinale?.(); return true; } if (game.mode === 'journal') { journal(false); return true; } if (player.raised) { player.raise(false); return true; } save(); return false; } });
+  const back = () => { if (game.mode === 'title') { const was = ui.reading?.(); ui.journal(false); return !!was; } if (game.mode === 'finale') { ui.closeFinale?.(); return true; } if (game.mode === 'journal') { journal(false); return true; } if (player.raised) { player.raise(false); return true; } save(); return false; }, app = createApp({ touch: fingers, back }); createPad({ game, back });
   let rest = 0;
   Object.assign(player, { onShutter: shutter, onRaise: up => { if (up) app.arm(); ui.camera(up); sound.ui(up ? 'raise' : 'lower'); if (up) firstLook(); }, onJournal: () => journal(true), onRest: () => { if (!rest && game.mode === 'play' && !player.raised) { rest = 1; ui.say('We sit a while. The swamp changes every hour.'); } }, onHint: () => { const h = hint(); if (h) ui.say(h); } });
   function journal(open) { if (open && game.mode === 'play') { setMode('journal'); app.arm(); sound.ui('page'); ui.journal(true); } else if (!open && game.mode === 'title') ui.journal(false); else if (!open && game.mode === 'journal') { ui.journal(false); sound.ui('page'); setMode('play'); if (fresh) { fresh = false; ui.say(WELCOME); } } }
@@ -160,7 +162,7 @@ async function boot() {
   Object.assign(ui, { // the UI calls these
     onStart: () => { sound.start(); app.start(); if (!awake) { eager = true; ui.waking(wakeP); return; } setMode('play'); fresh = false; ui.say(count() ? 'Welcome back. The water is still.' : WELCOME); if (complete()) setTimeout(finale, 2500); },
     onJournal: journal, onFinaleClose: () => { setMode('play'); save(); }, onHint: () => player.onHint(), onFinale: () => { if (game.mode === 'journal') { setMode('finale'); ui.finale(); } }, onReload: () => { save(); location.reload(); },
-    onSetting: (k, x) => { game.settings[k] = x; if (k === 'sound') sound.setMuted(!x); if (k === 'quality') view.setQuality(x === 'auto' ? R.guessQuality() : LEVELS[x]); save(); },
+    onSetting: (k, x) => { game.settings[k] = x; if (k === 'sound') sound.setMuted(!x); if (k === 'quality' && !quality.lite) view.setQuality(x === 'auto' ? R.guessQuality() : LEVELS[x]); save(); },
   });
   // ---- trips: new game, save, load ----
   const IDS = SPECIES.map(s => s.id), current = () => ({ hour: game.hour, day: game.day, shots: game.shots, finished: game.finished, photos: { ...game.photos }, seen: { ...game.seen }, pos: { x: player.pos.x, z: player.pos.z, heading: player.heading } });
@@ -192,9 +194,16 @@ async function boot() {
   }
   // Low quality: an animal that would be a few pixels tall, or is well out of the picture, is not drawn (a longer lens brings it back)
   const ahead = new THREE.Vector3(), to = new THREE.Vector3();
+  const walled = p => { if (p.y > 2) return false; const c = camera.position; for (let k = .05; k < .95; k += .05) { const x = lerp(c.x, p.x, k), z = lerp(c.z, p.z, k); if (layout.shore(x, z) > 4 && layout.zoneAt(x, z) === 'papyrus') return true; } return false; }; // lite: a thick stand of papyrus hides everything near the ground
   function worth(a, d) {
-    if (d < 14) return true; const k = Math.tan(camera.fov * Math.PI / 360); if (a.size * 1.5 / (d * 2 * k) * 800 < 7) return false;
+    if (d < 14) return true; const k = Math.tan(camera.fov * Math.PI / 360); if (quality.lite && (d * k > 66 || d > 45 && walled(a.group.position))) return false; if (a.size * 1.5 / (d * 2 * k) * 800 < (quality.lite ? 18 : 7)) return false;
     return to.copy(a.group.position).sub(camera.position).dot(camera.getWorldDirection(ahead)) > d * Math.cos(Math.min(1.5, Math.atan(k * Math.hypot(1, camera.aspect)) + .25));
+  }
+  // Lite: an animal is drawn a second time, in the water, only when it is close, and never into the shadow map
+  function plain(a, d) {
+    const near = d * Math.min(1, Math.tan(camera.fov * Math.PI / 360) / .6) < (a.near ? 27 : 24); if (a.near === near) return;
+    a.lite ??= (() => { const l = []; a.group.traverse(o => { if (o.isMesh && o.layers.mask === 1) l.push(o); }); return l; })();
+    a.near = near; a.group.traverse(o => { o.castShadow = false; }); for (const o of a.lite) o.layers.set(near ? 0 : 1);
   }
   function frame(dt) {
     t += dt; env.dt = dt; env.t = t; U.uTime.value = t;
@@ -208,7 +217,7 @@ async function boot() {
     else if (game.mode === 'title') { titleT += calm.matches ? 0 : dt; const a = Math.sin(titleT * .05) * .12; camera.position.set(-3 + a * 9, 1.5 + Math.sin(titleT * .13) * .12, 121); camera.lookAt(2 + a * 14, 2.7, 90); camera.fov = 52; camera.updateProjectionMatrix(); }
     U.uPlayer.value.copy(cam || game.mode === 'title' ? camera.position : player.pos);
     camera.updateMatrixWorld();
-    for (const a of animals) { const d = a.group.position.distanceTo(camera.position); a.dist = d; a.group.visible = d < 190 && (quality.level > 0 || worth(a, d)); if (d < 230) run(a, animals, dt); }
+    for (const a of animals) { const d = a.group.position.distanceTo(camera.position); a.dist = d; a.group.visible = d < 190 && (quality.level > 0 || worth(a, d)); if (quality.lite) plain(a, d); if (d < 230) run(a, animals, dt); }
     for (const o of updaters) run(o, updaters, dt);
     photo.update(dt, player.raised && game.mode === 'play');
     view.setLens(player.raised && game.mode === 'play' ? { focus: photo.focus, fov: camera.fov } : null);

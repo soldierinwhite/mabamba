@@ -88,7 +88,7 @@ const WID = [.5, .95, 1, .92, .5], profile = v => { const x = clamp(v) * 4, i = 
 /* coat(b, surface, { q0, q1, gap, bones, paint })  shingled contour feathers, laid from q0 to q1 along the surface.
    paint(q, phi, p) => null | { c, tip, tipAt 0..1, len, wid, lift, turn, kind (1 soft contour, 3 iridescent, 4 crisp tips), seg }  metres; q,phi taken at the visible tip end */
 export function coat(b, S, { q0 = 0, q1 = S.n, gap, bones, paint, seed = 5, dense = 1, ruffle = .1 }) {
-  const R = rng(seed), k = [1.7, 1.28, 1][quality.level], solid = b.I; S.bake(); b.I = b.late; let q = q0, row = 0;
+  const R = rng(seed), k = quality.lite ? 2.2 : [1.7, 1.28, 1][quality.level], solid = b.I; S.bake(); b.I = b.late; let q = q0, row = 0;
   while (q < q1) {
     S.frame(q, PI / 2, f0); const gp = (typeof gap === 'function' ? gap(q) : gap) * k, dq = gp / Math.max(f0.dq, 1e-4);
     let circ = 0; for (let i = 0; i < 12; i++) { S.frame(q, i / 12 * 2 * PI, f0); circ += f0.dp; } circ *= 2 * PI / 12;
@@ -297,7 +297,7 @@ export function assemble({ name, joints, leg, build, feather, horn, radius, shad
       for (const s of ['.L', '.R']) { const k = s === '.L' ? 1 : -1; b['wing' + s].rotation.set((twist - b.body.rotation.x - b.chest.rotation.x) * open, sweep * k * open, flap * k * open); b['arm' + s].rotation.set(0, 0, hand * .35 * k * open); b['hand' + s].rotation.set(0, sweep * -.6 * k * open, hand * .65 * k * open); } },
     blink(x) { hu.uBlink.value = x; },
     // detail by how large the bird is on screen; returns that size (fraction of frame height)
-    lod(size, dist, fov) { const s = size / (Math.max(dist, .2) * 2 * Math.tan(fov * PI / 360)); plume.visible = bones.visible = s > .0012; shown = s > .03 ? G.full : G.lite; return s; } };
+    lod(size, dist, fov) { const s = size / (Math.max(dist, .2) * 2 * Math.tan(fov * PI / 360)); plume.visible = s > .0012; bones.visible = s > (quality.lite ? .02 : .0012); shown = s > (quality.lite ? .07 : .03) ? G.full : G.lite; return s; } };
   return bird;
 }
 

@@ -43,7 +43,7 @@ export async function create({ scene, camera, layout, view }) {
   const q = quality.level, { SITES, CHANNELS, ZONES, LAGOONS, ISLAND, shore, shoreNormal, zoneAt, height } = layout, root = new THREE.Group(); root.name = 'flora'; scene.add(root);
   const T0 = performance.now(), marks = {}, mark = k => { marks[k] = Math.round(performance.now() - T0); };
   const tick = () => new Promise(r => setTimeout(r, 0)), DENS = [0.55, 0.8, 1][q];
-  const NEAR = [6.5, 9.5, 13][q], MID = [30, 42, 58][q], SHADOW = [0, 20, 30][q];
+  const lite = quality.lite, NEAR = lite ? 4.2 : [6.5, 9.5, 13][q], MID = lite ? 26 : [30, 42, 58][q], EDGE = lite ? 105 : 250, SHADOW = [0, 20, 30][q];
   root.add(createGround(layout, q)); mark('ground'); await tick();
 
   // ---- where things may grow ----
@@ -164,7 +164,7 @@ export async function create({ scene, camera, layout, view }) {
 
   // ---- textures, impostors, materials ----
   const atlas = papyrusAtlas(q ? 1024 : 512), CUT = 0.38; mark('atlas'); const { wall, ball } = bake(view.renderer, atlas, q); mark('bake'); await tick();
-  const range = v => ({ value: v }), rr = { tuft: range([22, 32, 48][q]), sward: range([95, 110, 130][q]), sedge: range([30, 48, 75][q]), arum: range([30, 45, 65][q]), reed: range([45, 70, 100][q]), fern: range([22, 32, 45][q]), pad: range([60, 85, 120][q]), cab: range([18, 26, 36][q]), lily: range([30, 45, 65][q]), heap: range([15, 26, 40][q]) };
+  const range = v => ({ value: v * (lite ? .62 : 1) }), rr = { tuft: range([22, 32, 48][q]), sward: range([95, 110, 130][q]), sedge: range([30, 48, 75][q]), arum: range([30, 45, 65][q]), reed: range([45, 70, 100][q]), fern: range([22, 32, 45][q]), pad: range([60, 85, 120][q]), cab: range([18, 26, 36][q]), lily: range([30, 45, 65][q]), heap: range([15, 26, 40][q]) };
   const M = {
     near: plantMaterial({ vert: 'near', map: atlas, cut: CUT, soft: true, rough: 0.92 }), mid: plantMaterial({ vert: 'mid', map: ball, cut: CUT, soft: true, rough: 0.95 }), card: plantMaterial({ vert: 'card', map: wall, cut: CUT, soft: true, rough: 1, fade: true }),
     tuft: plantMaterial({ vert: 'plant', soft: true, rough: 0.75, trans: 0.45, range: rr.tuft, alt: [1.12, 1.06, 0.9] }), sedge: plantMaterial({ vert: 'plant', soft: true, rough: 0.7, trans: 0.7, range: rr.sedge, alt: [1.5, 1.15, 0.8] }),
@@ -175,24 +175,24 @@ export async function create({ scene, camera, layout, view }) {
     lily: plantMaterial({ vert: 'float', soft: true, rough: 0.55, trans: 0.9, range: rr.lily, alt: [0.24, 0.25, 0.92], petal: 1 }),
   };
   const D = q ? { mid: plantDepth({ vert: 'mid', map: ball, cut: 0.62 }), card: plantDepth({ vert: 'card', map: wall, cut: CUT }), arum: plantDepth({ vert: 'plant', range: rr.arum }), reed: plantDepth({ vert: 'plant', range: rr.reed }) } : {};
-  const L = (geo, mat, cap, o) => new Layer(geo, mat, cap, { parent: root, ...o }), mid = G.papyrusMid(3);
+  const L = (geo, mat, cap, o) => new Layer(geo, mat, cap, { parent: root, ...o }), mid = G.papyrusMid(lite ? 2 : 3);
   const near0 = L(G.papyrusNear(q), M.near, [700, 1500, 3000][q], { name: 'papyrus-near' }), near1 = L(mid, M.mid, [1600, 3000, 6500][q], { name: 'papyrus-stand-in', shadow: D.mid }), mid1 = L(mid, M.mid, [4500, 9000, 17000][q], { name: 'papyrus-mid' }), wallL = L(G.card(), M.card, 8000, { name: 'papyrus-wall', shadow: D.card });
   // the detailed plants are for the eye only; reflection and shadows use their two-card stand-ins
   let eyeN = 0; near0.mesh.onBeforeRender = (r, s, c) => { near0.g.instanceCount = c === camera ? near0.n : 0; };
-  for (const l of [mid1, wallL]) l.mesh.onBeforeRender = (r, s, c) => { FU.uCut.value = c === camera ? 1 : 1.5; }; // the reflection has no multisampling: thin the umbels there
-  near1.mesh.onBeforeRender = (r, s, c) => { near1.g.instanceCount = c === camera ? 0 : eyeN; FU.uCut.value = c === camera ? 1 : 1.5; }; near1.mesh.onBeforeShadow = () => { near1.g.instanceCount = near1.n; };
+  for (const l of [mid1, wallL]) l.mesh.onBeforeRender = (r, s, c) => { FU.uCut.value = c === camera && !quality.lite ? 1 : 1.5; }; // the reflection has no multisampling: thin the umbels there
+  near1.mesh.onBeforeRender = (r, s, c) => { near1.g.instanceCount = c === camera ? 0 : eyeN; FU.uCut.value = c === camera && !quality.lite ? 1 : 1.5; }; near1.mesh.onBeforeShadow = () => { near1.g.instanceCount = near1.n; };
   const seg = [2, 3, 3][q], simple = [
     [tufts, [[1, L(G.grass([8, 10, 12][q], seg - 1, 3, { spread: 0.45, w: 0.03, r0: 0.42, root: '#2a3a14', tip: '#72893a' }), M.tuft, [2500, 6000, 12000][q], { name: 'grass', layer: 1 })]], rr.tuft, 0.6],
     [swards, [[1, L(G.grass([11, 14, 18][q], 2, 6, { spread: 0.7, w: 0.07, r0: 1.5, root: '#36491c', tip: '#7d9c40' }), M.sward, 1200, { name: 'sward', layer: 1 })]], rr.sward, 0.6],
-    [sedges, [[1, L(G.grass([10, 14, 18][q], seg, 5, { spread: 0.62, w: 0.026, r0: 0.16, root: '#26331a', tip: '#7f9b46', heads: 6 }), M.sedge, [900, 2200, 4500][q], { name: 'sedge' })]], rr.sedge, 1],
+    [sedges, [[1, L(G.grass([10, 14, 18][q], seg, 5, { spread: 0.62, w: 0.026, r0: 0.16, root: '#26331a', tip: '#7f9b46', heads: 6 }), M.sedge, [900, 2200, 4500][q], { name: 'sedge', layer: lite ? 1 : 0 })]], rr.sedge, 1],
     [arums, [[1, L(G.arum(q), M.arum, 700, { name: 'arum', shadow: D.arum })]], rr.arum, 1.3],
     [reeds, [[1, L(G.typha(q), M.reed, 700, { name: 'bulrush', shadow: D.reed })]], rr.reed, 2.5],
-    [ferns, [[1, L(G.fern(q), M.fern, [500, 1000, 1800][q], { name: 'fern' })]], rr.fern, 1.2],
+    [ferns, [[1, L(G.fern(q), M.fern, [500, 1000, 1800][q], { name: 'fern', layer: lite ? 1 : 0 })]], rr.fern, 1.2],
     [heaps, [[1, L(G.thatch(q), M.heap, [400, 800, 1200][q], { name: 'thatch', layer: 1 })]], rr.heap, 1.2],
     [cabbages, [[0.4, L(G.pistia(q), M.cab, [500, 1000, 2200][q], { name: 'pistia', layer: 1 })], [1, L(G.pistia(0), M.cab, [1200, 2200, 4500][q], { name: 'pistia-far', layer: 1 })]], rr.cab, 0.2],
-    [pads, [[0.13, L(G.pad(q > 1 ? 26 : 18, 2), M.pad, [900, 1500, 2600][q], { name: 'pads', layer: 1 })], [1, L(G.pad(9, 1), M.pad, [5000, 9000, 16000][q], { name: 'pads-far', layer: 1 })]], rr.pad, 0.2],
-    [lilies, [[0.24, L(G.lily(q), M.lily, 500, { name: 'lilies' })], [1, L(G.lily(0), M.lily, 1200, { name: 'lilies-far' })]], rr.lily, 0.3],
-  ].map(([recs, lods, range, tall]) => ({ f: new Field(recs, tall), lods, range }));
+    [pads, [[0.13, L(G.pad(q > 1 ? 26 : 18, 2), M.pad, [900, 1500, 2600][q], { name: 'pads', layer: 1 })], [1, L(G.pad(lite ? 7 : 9, 1), M.pad, [5000, 9000, 16000][q], { name: 'pads-far', layer: 1 })]], rr.pad, 0.2],
+    [lilies, [[0.24, L(G.lily(q), M.lily, 500, { name: 'lilies' })], [1, L(G.lily(0), M.lily, 1200, { name: 'lilies-far', layer: lite ? 1 : 0 })]], rr.lily, 0.3],
+  ].map(([recs, lods, range, tall]) => { if (lite && lods.length > 1) lods.shift()[1].mesh.removeFromParent(); return { f: new Field(recs, tall), lods, range }; }); // lite: one simple shape at every distance
   const fStem = new Field(stems, 5), fCard = new Field(cards, 5.4);
 
   mark('fields');
@@ -204,7 +204,7 @@ export async function create({ scene, camera, layout, view }) {
   function rebuild() {
     const p = camera.position, z = clamp(Math.tan(0.54) / Math.tan(camera.fov * Math.PI / 360), 1, [1.6, 2.2, 3][q]), nearR = NEAR * Math.min(z, 1.5), midR = MID * z; FU.uZoom.value = z;
     wide.fov = Math.min(150, camera.fov + 9); wide.aspect = camera.aspect * 1.06; wide.near = 0.05; wide.far = 600; wide.updateProjectionMatrix(); frustum.setFromProjectionMatrix(pm.multiplyMatrices(wide.projectionMatrix, camera.matrixWorldInverse));
-    order.length = 0; for (const c of cells) { c.d = hyp(c.x - p.x, c.z - p.z); if (c.d > 250) continue; sph.center.set(c.x, 2.2, c.z); sph.radius = CR + 2.6; c.seen = frustum.intersectsSphere(sph); if (c.seen || c.d < SHADOW + CR) order.push(c); }
+    order.length = 0; for (const c of cells) { c.d = hyp(c.x - p.x, c.z - p.z); if (c.d > EDGE * z) continue; sph.center.set(c.x, 2.2, c.z); sph.radius = CR + 2.6; c.seen = frustum.intersectsSphere(sph); if (c.seen || c.d < SHADOW + CR) order.push(c); }
     order.sort(byDist);
     near0.n = near1.n = mid1.n = wallL.n = 0; const S = fStem.d, C = fCard.d, m = camera.matrixWorld.elements, fl = hyp(m[8], m[10]) || 1, fx = -m[8] / fl, fz = -m[10] / fl, steep = Math.abs(m[9]) > 0.6;
     const slope = steep ? 1e6 : Math.tan(Math.min(1.5, Math.atan(Math.tan(wide.fov * Math.PI / 360) * wide.aspect) + Math.abs(m[9]) * 0.5)), out = (dx, dz, r) => Math.abs(dx * fz - dz * fx) > Math.max(0, dx * fx + dz * fz) * slope + r; // outside the view wedge, seen from above
@@ -219,7 +219,9 @@ export async function create({ scene, camera, layout, view }) {
       for (const l of s.lods) l[1].done(); }
   }
   const all = [near0, near1, mid1, wallL, ...simple.flatMap(s => s.lods.map(l => l[1]))];
+  const chunks = root.children[0].children; if (lite) for (const m of chunks) { m.geometry.computeBoundingSphere(); m.layers.set(1); }
   function update() {
+    if (lite) for (const m of chunks) { const s = m.geometry.boundingSphere, c = s.center; m.visible = hyp(c.x - camera.position.x, c.z - camera.position.z) - s.radius < 34 * FU.uZoom.value; } // farther ground is hidden by papyrus or black under water
     const p = camera.position, r = camera.quaternion, a = last; FU.uCam.value.copy(p); syncFace(); FU.uPx.value = 2 * Math.tan(camera.fov * Math.PI / 360) / (view.renderer.domElement.height || 1080);
     if (hyp(p.x - a.x, p.y - a.y, p.z - a.z) < 0.45 && Math.abs(r.x * a.qx + r.y * a.qy + r.z * a.qz + r.w * a.qw) > 0.9997 && Math.abs(camera.fov - a.fov) < 0.8 && camera.aspect === a.asp) return;
     a.x = p.x; a.y = p.y; a.z = p.z; a.qx = r.x; a.qy = r.y; a.qz = r.z; a.qw = r.w; a.fov = camera.fov; a.asp = camera.aspect; camera.updateMatrixWorld(); rebuild();

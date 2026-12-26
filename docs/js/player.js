@@ -1,6 +1,7 @@
 // You: canoe physics, stroke animation, looking around, the raised camera, and all input (mouse, keyboard, touch).
 import * as THREE from 'three';
 import { clamp, lerp, damp, smooth, angleDelta } from './shared.js';
+import { pad } from './pad.js';
 import { buildCanoe, beam, HALF, EYE_Z, EYE_Y } from './canoe.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), { sin, cos, abs, hypot, PI } = Math;
@@ -51,12 +52,13 @@ export function createPlayer({ scene, camera, canvas, layout, view, sound, start
     const k = .0023 * Math.min(1, Math.tan(camera.fov * PI / 360) / Math.tan(FOV * PI / 360));
     wantYaw = clamp(wantYaw - dx * k, -YAW_MAX, YAW_MAX); wantPitch = clamp(wantPitch - dy * k, PITCH[0], PITCH[1]);
   }
+  const stick = { x: 0, y: 0, hard: false };
   function grab() { // ask for pointer lock; a sandboxed page may refuse, then dragging and the screen edges turn the view
-    if (coarse || locked || cur.type === 'touch' || (denied && tries > 4)) return; tries++;
+    if (pad.on || coarse || locked || cur.type === 'touch' || (denied && tries > 4)) return; tries++;
     const no = () => { denied = true; };
     try { if (!canvas.requestPointerLock) return no(); const p = canvas.requestPointerLock(); p?.catch?.(no); } catch { no(); }
   }
-  function release() { keys.clear(); touch.x = touch.y = 0; touch.on = false; drag = null; if (holdRaise) { holdRaise = false; raise(false); } pinch.clear(); touchUI?.reset(); }
+  function release() { keys.clear(); stick.x = stick.y = 0; stick.hard = false; touch.x = touch.y = 0; touch.on = false; drag = null; if (holdRaise) { holdRaise = false; raise(false); } pinch.clear(); touchUI?.reset(); }
   document.addEventListener('pointerlockerror', () => { denied = true; });
   document.addEventListener('pointerlockchange', () => {
     const was = locked; locked = document.pointerLockElement === canvas; if (locked) { denied = false; tries = 0; }
@@ -157,6 +159,9 @@ export function createPlayer({ scene, camera, canvas, layout, view, sound, start
     ui.sync(); return ui;
   }
 
+  // a controller needs no buttons on the screen; a touch brings them back
+  addEventListener('pad-change', () => { release(); if (pad.on) { if (locked) { locked = false; document.exitPointerLock?.(); } touchUI?.el.remove(); } else if (touchUI) document.getElementById('ui').append(touchUI.el); else if (coarse && enabled) touchUI = makeTouchUI(); touchUI?.sync(); });
+
   // ================= collision =================
   // Sample points along the canoe: [distance ahead of the centre, how far past the shoreline it may go]. Ends may nose into the reeds.
   const PROBES = [[0, -.75], [1.75, -.42], [-1.75, -.42], [HALF - .1, .12], [-HALF + .1, .22]];
@@ -238,6 +243,7 @@ export function createPlayer({ scene, camera, canvas, layout, view, sound, start
     let thrust = 0, steer = 0, shift = 0;
     if (enabled) { const a = !P.raised; thrust = has('KeyW', a && 'ArrowUp') - has('KeyS', a && 'ArrowDown'); steer = has('KeyA', a && 'ArrowLeft') - has('KeyD', a && 'ArrowRight'); // with the camera up the arrows aim it
       shift = has('ShiftLeft', 'ShiftRight');
+      if (stick.x || stick.y || stick.hard) { thrust = stick.hard ? Math.max(stick.y, abs(stick.x) < .3 && stick.y > -.1 ? 1 : stick.y) : stick.y; steer = -stick.x; shift = stick.hard; }
       if (touch.on) { thrust = touch.y; steer = -touch.x; if (thrust > .93) shift = 0; } }
     const top = P.raised ? NUDGE : thrust < 0 ? BACK : shift ? HARD : CRUISE, power = !P.raised && shift ? 1.5 : 1;
     const pull = strokes(dt, thrust, steer, power), fx = -sin(P.heading), fz = -cos(P.heading), rx = -fz, rz = fx;
@@ -260,9 +266,11 @@ export function createPlayer({ scene, camera, canvas, layout, view, sound, start
   Object.assign(P, {
     setEnabled(b) {
       if (b === enabled) return; if (!b) { release(); if (P.raised) raise(false); enabled = false; if (locked) document.exitPointerLock?.(); }
-      else { enabled = true; if (document.activeElement?.closest?.('button')) document.activeElement.blur(); if (coarse) touchUI ??= makeTouchUI(); grab(); } touchUI?.sync();
+      else { enabled = true; if (document.activeElement?.closest?.('button')) document.activeElement.blur(); if (coarse && !pad.on) touchUI ??= makeTouchUI(); grab(); } touchUI?.sync();
     },
     raise, zoomTo(f) { zoomTo = Math.log(clamp(f, FOV_MIN, FOV_MAX)); }, setLook(y, p) { lookYaw = wantYaw = y; lookPitch = wantPitch = p; }, press(code, down = true) { down ? keys.add(code) : keys.delete(code); },
+    // for a controller: the stick paddles, x to the right and y ahead
+    stick(x, y, hard) { stick.x = x; stick.y = y; stick.hard = hard; if (x || y) pointerIn = false; }, lookBy(dx, dy) { pointerIn = false; lookBy(dx, dy); }, zoomBy, centre() { wantYaw = 0; wantPitch = -.075; },
     debug: () => ({ enabled, locked, denied, ph, side, act, spin, vx, vz, pitch: lookPitch, yaw: lookYaw, touch: { ...touch }, keys: [...keys] }),
     update(dt, env) {
       t += dt; const wind = env?.wind?.z ?? .4;

@@ -1,6 +1,6 @@
 // Plant geometry. Every vertex: position, normal, uv, color (linear, multiplies the texture) and aK (meaning depends on the shader).
 import * as THREE from 'three';
-import { rng, lerp, clamp } from '../shared.js';
+import { rng, lerp, clamp, quality } from '../shared.js';
 
 const col = new THREE.Color();
 export const lin = hex => { col.set(hex); return [col.r, col.g, col.b]; };
@@ -110,8 +110,8 @@ export function arum(q, seed = 7) {
 // Bulrush: strap leaves and brown velvet heads. Unit height.
 export function typha(q, seed = 9) {
   const b = new Build(), R = rng(seed), n = [7, 10, 14][q], a0 = lin('#4a5a2c'), a1 = lin('#7f9a4c');
-  for (let i = 0; i < n; i++) { const a = R() * 7, s = 0.05 + R() * 0.24, l = 0.7 + R() * 0.32, r = 0.05 * R(), o = R() * 7, br = 0.75 + R() * 0.4, dry = R() < 0.18; b.strip(arc(4, t => V(Math.cos(o) * r + Math.cos(a) * s * t * t, l * (t - (dry ? 0.5 : 0.12) * s * 3 * Math.pow(t, 4)), Math.sin(o) * r + Math.sin(a) * s * t * t)), t => 0.011 * (t > 0.99 ? 0 : 1.1 - t * 0.6), t => { const c = dry ? mix3(lin('#6b5530'), lin('#b09a62'), t) : mix3(a0, a1, t); return [c[0] * br, c[1] * br, c[2] * br]; }, t => t * t * 0.16, { fold: 0.25 }); }
-  for (let i = 0; i < 3; i++) { const a = R() * 7, h = 0.82 + R() * 0.2, r = 0.05, bx = Math.cos(a) * r, bz = Math.sin(a) * r, seg = [[0, 0.0022, '#6c7c40'], [0.78, 0.002, '#7c8848'], [0.785, 0.0065, '#4a2c18'], [0.9, 0.007, '#5c371d'], [0.93, 0.005, '#4a2c18'], [0.935, 0.0014, '#a58a52'], [1, 0.0008, '#b89c62']]; let P = null;
+  for (let i = 0; i < n; i++) { const a = R() * 7, s = 0.05 + R() * 0.24, l = 0.7 + R() * 0.32, r = 0.05 * R(), o = R() * 7, br = 0.75 + R() * 0.4, dry = R() < 0.18; b.strip(arc(4, t => V(Math.cos(o) * r + Math.cos(a) * s * t * t, l * (t - (dry ? 0.5 : 0.12) * s * 3 * Math.pow(t, 4)), Math.sin(o) * r + Math.sin(a) * s * t * t)), t => 0.011 * (t > 0.99 ? 0 : 1.1 - t * 0.6), t => { const c = dry ? mix3(lin('#6b5530'), lin('#b09a62'), t) : mix3(a0, a1, t); return [c[0] * br, c[1] * br, c[2] * br]; }, t => t * t * 0.16, { fold: quality.lite ? 0 : 0.25 }); }
+  for (let i = 0; i < (quality.lite ? 1 : 3); i++) { const a = R() * 7, h = 0.82 + R() * 0.2, r = 0.05, bx = Math.cos(a) * r, bz = Math.sin(a) * r, seg = [[0, 0.0022, '#6c7c40'], [0.78, 0.002, '#7c8848'], [0.785, 0.0065, '#4a2c18'], [0.9, 0.007, '#5c371d'], [0.93, 0.005, '#4a2c18'], [0.935, 0.0014, '#a58a52'], [1, 0.0008, '#b89c62']]; let P = null;
     for (const [t, w, c] of seg) { const row = []; for (let k = 0; k < 4; k++) { const e = k * Math.PI / 2; row.push(b.v(V(bx * (1 + t) + Math.cos(e) * w, t * h, bz * (1 + t) + Math.sin(e) * w), V(Math.cos(e), 0.15, Math.sin(e)), 0, 0, lin(c), t * t * 0.13, 0)); } if (P) for (let k = 0; k < 4; k++) b.quad(P[k], row[k], row[(k + 1) % 4], P[(k + 1) % 4]); P = row; } }
   return b.geo();
 }
@@ -138,13 +138,13 @@ export function pad(rim, rings) {
 // Water lily flower on its stalk, unit = petal length ~ 7 cm. aK.y = 1 on petals (tinted per flower)
 export function lily(q, seed = 19) {
   const b = new Build(), R = rng(seed), W = lin('#ffffff'), TH = lin('#c8cf9a'), Y = lin('#f2b52c');
-  const stalk = [V(0.3, -2.2, 0), V(0.05, -0.8, 0), V(0, 0, 0)]; for (const s of [V(1, 0, 0), V(0, 0, 1)]) b.strip(stalk, () => 0.13, () => lin('#5f6b34'), () => 0, { side: s });
-  for (const [n, e0, l, o] of q > 1 ? [[7, 0.32, 1.02, 0], [8, 0.62, 0.95, 0.4], [7, 0.98, 0.8, 0.1]] : q ? [[7, 0.35, 1, 0], [7, 0.8, 0.88, 0.4]] : [[8, 0.55, 1, 0]]) for (let i = 0; i < n; i++) {
+  const stalk = [V(0.3, -2.2, 0), V(0.05, -0.8, 0), V(0, 0, 0)]; for (const s of quality.lite ? [] : [V(1, 0, 0), V(0, 0, 1)]) b.strip(stalk, () => 0.13, () => lin('#5f6b34'), () => 0, { side: s });
+  for (const [n, e0, l, o] of q > 1 ? [[7, 0.32, 1.02, 0], [8, 0.62, 0.95, 0.4], [7, 0.98, 0.8, 0.1]] : q ? [[7, 0.35, 1, 0], [7, 0.8, 0.88, 0.4]] : [[quality.lite ? 6 : 8, 0.55, 1, 0]]) for (let i = 0; i < n; i++) {
     const a = (i + o + R() * 0.15) / n * 6.283, e = e0 + (R() - 0.5) * 0.12, d = V(Math.cos(a), 0, Math.sin(a)), n0 = b.p.length / 3;
-    b.strip(arc(3, t => d.clone().multiplyScalar(0.06 + Math.cos(e) * l * t).setY(l * (Math.sin(e) * t + 0.2 * t * t * (1 - e * 0.5)))), t => 0.3 * [0.45, 1, 0.82, 0][Math.round(t * 3)], t => mix3(TH, W, clamp(t * 1.8)), () => 0, { side: V(-d.z, 0, d.x), fold: 0.3, up: 0.6 });
+    b.strip(arc(3, t => d.clone().multiplyScalar(0.06 + Math.cos(e) * l * t).setY(l * (Math.sin(e) * t + 0.2 * t * t * (1 - e * 0.5)))), t => 0.3 * [0.45, 1, 0.82, 0][Math.round(t * 3)], t => mix3(TH, W, clamp(t * 1.8)), () => 0, { side: V(-d.z, 0, d.x), fold: quality.lite ? 0 : 0.3, up: 0.6 });
     for (let k = n0; k < b.p.length / 3; k++) b.k[k * 2 + 1] = 1;
   }
-  for (let i = 0, n = [5, 9, 14][q]; i < n; i++) { const a = i * 2.4, r = 0.05 + 0.13 * i / n, x = Math.cos(a), z = Math.sin(a); b.strip([V(x * r, 0.05, z * r), V(x * (r + 0.05), 0.42, z * (r + 0.05)), V(x * r * 0.6, 0.52, z * r * 0.6)], t => 0.075 * (1.1 - t * 0.6), t => mix3(Y, lin('#d9902a'), t), () => 0, { side: V(-z, 0, x) }); }
+  for (let i = 0, n = quality.lite ? 2 : [5, 9, 14][q]; i < n; i++) { const a = i * 2.4, r = 0.05 + 0.13 * i / n, x = Math.cos(a), z = Math.sin(a); b.strip([V(x * r, 0.05, z * r), V(x * (r + 0.05), 0.42, z * (r + 0.05)), V(x * r * 0.6, 0.52, z * r * 0.6)], t => 0.075 * (1.1 - t * 0.6), t => mix3(Y, lin('#d9902a'), t), () => 0, { side: V(-z, 0, x) }); }
   return b.geo();
 }
 export { V, mix3 };

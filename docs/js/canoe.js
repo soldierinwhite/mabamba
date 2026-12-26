@@ -114,34 +114,34 @@ const chine = z => beam(z) * (.60 + .1 * Math.abs(z / HALF));
 const keel = z => -.13 + .42 * Math.pow(Math.abs(z / HALF), 5);
 
 function buildHull(b, q) {
-  const NU = [22, 32, 42][q], zAt = u => lerp(-HALF, HALF, u);
+  const lt = quality.lite, NV = lt ? 2 : 4, NU = lt ? 14 : [22, 32, 42][q], zAt = u => lerp(-HALF, HALF, u);
   // sides: two broad strakes, each lapping the one below like clinker; v = 0 at the chine
   const side = (sx, v, z, inner, lap) => { const B = beam(z), F = chine(z), yb = inner ? floorY(z) - .02 : keel(z), G = sheer(z) - .004;
     const x = lerp(F, B, Math.pow(v, .72)) + lap - (inner ? .021 : 0) + Math.sin(v * Math.PI) * .012; return V(sx * Math.max(.003, x), lerp(yb, G, v), z); };
   for (const sx of [-1, 1]) for (const [k, v0, v1] of [[0, 0, .54], [1, .5, 1]]) {
     const sd = sx * 1.7 + k * 5.3, ap = (u, v, p) => [p.z, v * .19 + k, sd, NOPAINT];
-    b.patch((u, v) => side(sx, lerp(v0, v1, v), zAt(u), false, (k ? .012 : 0) + (1 - v) * .008), NU, 4, V(sx, -.1, 0), { ap: (u, v, p) => [p.z, v * .19 + k, sd, k ? p.z + HALF : NOPAINT], color: k ? '#fff' : '#b8a898' });
-    b.patch((u, v) => side(sx, lerp(v0, v1, v), zAt(u), true, (k ? .004 : -.006) + v * .004), NU, 4, V(-sx, .1, 0), { ap, color: '#cdbfae', shade: (u, v) => k ? .8 + .2 * v : .42 + .4 * v });
+    b.patch((u, v) => side(sx, lerp(v0, v1, v), zAt(u), false, (k ? .012 : 0) + (1 - v) * .008), NU, NV, V(sx, -.1, 0), { ap: (u, v, p) => [p.z, v * .19 + k, sd, k ? p.z + HALF : NOPAINT], color: k ? '#fff' : '#b8a898' });
+    b.patch((u, v) => side(sx, lerp(v0, v1, v), zAt(u), true, (k ? .004 : -.006) + v * .004), NU, NV, V(-sx, .1, 0), { ap, color: '#cdbfae', shade: (u, v) => k ? .8 + .2 * v : .42 + .4 * v });
   }
-  b.patch((u, v) => { const z = zAt(u); return V(lerp(-1, 1, v) * chine(z), keel(z) - .03 * Math.sin(v * Math.PI), z); }, NU, 4, V(0, -1, 0), { color: '#6b5c50' });
+  b.patch((u, v) => { const z = zAt(u); return V(lerp(-1, 1, v) * chine(z), keel(z) - .03 * Math.sin(v * Math.PI), z); }, NU, NV, V(0, -1, 0), { color: '#6b5c50' });
   // gunwale rails: a rounded capping strip, painted long ago
   for (const sx of [-1, 1]) b.patch((u, v) => { const z = zAt(u), a = v * Math.PI * 1.7 - .35 * Math.PI, w = .026, B = beam(z) - .004;
-    return V(sx * Math.max(.0, B + Math.cos(a) * w), sheer(z) + .004 + Math.sin(a) * .019, z); }, NU, [6, 8, 10][q], (p, u) => V(p.x - sx * beam(zAt(u)), (p.y - sheer(zAt(u))) * 1.4, 0), { ap: (u, v, p) => [p.z, v * .1, sx * 2.2, p.z + HALF], color: '#e6d9c8' });
+    return V(sx * Math.max(.0, B + Math.cos(a) * w), sheer(z) + .004 + Math.sin(a) * .019, z); }, NU, lt ? 4 : [6, 8, 10][q], (p, u) => V(p.x - sx * beam(zAt(u)), (p.y - sheer(zAt(u))) * 1.4, 0), { ap: (u, v, p) => [p.z, v * .1, sx * 2.2, p.z + HALF], color: '#e6d9c8' });
   // stem and stern posts
   for (const e of [-1, 1]) { const z = e * (HALF - .012), y0 = keel(z) - .05, y1 = sheer(z) + .10; b.plank([0, (y0 + y1) / 2, z], [y1 - y0, .05, .05], [0, 0, Math.PI / 2], { seed: e * 9, paint: e < 0 ? .2 : NOPAINT, round: .4 }); }
   // floor: dark bilge, a film of water, four worn boards with gaps between them
   b.patch((u, v) => { const z = zAt(lerp(.05, .95, u)); return V(lerp(-1, 1, v) * chine(z), floorY(z) - .012, z); }, 12, 2, V(0, 1, 0), { color: '#33281f' });
   b.patch((u, v) => { const z = lerp(-2.35, 2.3, u); return V(lerp(-1, 1, v) * (chine(z) + .02), .058, z); }, 14, 2, V(0, 1, 0), { kind: BILGE, color: '#241a10' });
   for (let i = 0; i < 4; i++) { const w = .128, x0 = (i - 1.5) * .139, z0 = -2.42 + [.18, 0, .03, .22][i], z1 = 2.35 - [.1, 0, .06, .16][i];
-    b.patch((u, v) => { const z = lerp(z0, z1, u), a = v * 2 - 1, lim = chine(z) - .012, x = clamp(x0 + a * w * .5, -lim, lim); return V(x, .075 + floorY(z) - .062 - Math.pow(Math.abs(a), 8) * .012 + Math.sin(z * 1.7 + i * 2) * .003, z); }, 20, 6, V(0, 1, 0), { ap: (u, v, p) => [p.z, p.x, i * 3.3 + 1, NOPAINT], color: i % 2 ? '#c9b7a3' : '#dccbb6' }); }
+    b.patch((u, v) => { const z = lerp(z0, z1, u), a = v * 2 - 1, lim = chine(z) - .012, x = clamp(x0 + a * w * .5, -lim, lim); return V(x, .075 + floorY(z) - .062 - Math.pow(Math.abs(a), 8) * .012 + Math.sin(z * 1.7 + i * 2) * .003, z); }, lt ? 8 : 20, lt ? 2 : 6, V(0, 1, 0), { ap: (u, v, p) => [p.z, p.x, i * 3.3 + 1, NOPAINT], color: i % 2 ? '#c9b7a3' : '#dccbb6' }); }
   // ribs
   for (let i = 0; i < 9; i++) { const z = -2.35 + i * .585 + .02 * Math.sin(i * 9); for (const sx of [-1, 1])
-    b.patch((u, v) => { const a = (v * 1.5 - .25) * Math.PI, p = side(sx, u, z, true, 0), zz = z - Math.cos(a) * .017; p.x -= sx * (.004 + Math.max(0, Math.sin(a)) * .021); p.z = zz; return p; }, 7, 6, (p, u, v) => V(-sx * (.3 + Math.sin((v * 1.5 - .25) * Math.PI)), 0, -Math.cos((v * 1.5 - .25) * Math.PI)), { ap: (u, v, p) => [u * .4, v * .06, i + sx * .3, NOPAINT], color: '#a89684' }); }
+    b.patch((u, v) => { const a = (v * 1.5 - .25) * Math.PI, p = side(sx, u, z, true, 0), zz = z - Math.cos(a) * .017; p.x -= sx * (.004 + Math.max(0, Math.sin(a)) * .021); p.z = zz; return p; }, lt ? 3 : 7, lt ? 4 : 6, (p, u, v) => V(-sx * (.3 + Math.sin((v * 1.5 - .25) * Math.PI)), 0, -Math.cos((v * 1.5 - .25) * Math.PI)), { ap: (u, v, p) => [u * .4, v * .06, i + sx * .3, NOPAINT], color: '#a89684' }); }
   // thwarts and the seat, their ends tucked under the rail
   const thwart = (z, y, d, h, o) => b.plank([0, y, z], [(beam(z) - .012) * 2, h, d], [0, 0, 0], o);
   thwart(-2.02, .285, .13, .026, { seed: 4.4, color: '#f0e2cf' }); thwart(EYE_Z + .10, .27, .26, .03, { seed: 7.1, color: '#e2d2bd' }); thwart(.55, .28, .15, .028, { seed: 2.9 }); thwart(2.0, .30, .24, .03, { seed: 5.9 });
   // foredeck: five narrow boards following the sheer, and an upright coaming facing you
-  const D0 = -3.2, D1 = -2.42; for (let i = 0; i < 5; i++) b.patch((u, v) => { const z = lerp(D0, D1 + [.0, .012, -.004, .008, .003][i], u), B = beam(z) - .012, t = (i + .035 + v * .93) / 5 * 2 - 1, e = Math.pow(Math.abs(v * 2 - 1), 10) * .006; return V(t * B, sheer(z) + .012 + .02 * (1 - t * t) - e, z); }, 14, 6, V(0, 1, 0), { ap: (u, v, p) => [p.z, p.x, i * 2.7 + .4, p.z + HALF], color: '#f1e6d6' });
+  const D0 = -3.2, D1 = -2.42; for (let i = 0; i < 5; i++) b.patch((u, v) => { const z = lerp(D0, D1 + [.0, .012, -.004, .008, .003][i], u), B = beam(z) - .012, t = (i + .035 + v * .93) / 5 * 2 - 1, e = Math.pow(Math.abs(v * 2 - 1), 10) * .006; return V(t * B, sheer(z) + .012 + .02 * (1 - t * t) - e, z); }, lt ? 5 : 14, lt ? 2 : 6, V(0, 1, 0), { ap: (u, v, p) => [p.z, p.x, i * 2.7 + .4, p.z + HALF], color: '#f1e6d6' });
   b.patch((u, v) => { const x = lerp(-1, 1, u) * (beam(D1) - .008), t = x / beam(D1); return V(x, lerp(sheer(D1) - .165, sheer(D1) + .046 * (1 - t * t * .35), v), D1 + .02); }, 10, 3, V(0, 0, 1), { ap: (u, v, p) => [p.x, p.y, 3.3, 65], color: '#fff' });
   b.patch((u, v) => { const x = lerp(-1, 1, u) * (beam(D1) - .008), t = x / beam(D1); return V(x, sheer(D1) + .046 * (1 - t * t * .35) + .003, lerp(D1 - .012, D1 + .02, v)); }, 10, 2, V(0, 1, 0), { ap: (u, v, p) => [p.x, p.z, 3.8, 65], color: '#fff' });
   b.patch((u, v) => { const x = lerp(-1, 1, u) * (beam(D1) - .008), t = x / beam(D1); return V(x, lerp(sheer(D1), sheer(D1) + .046 * (1 - t * t * .35) + .003, v), D1 - .012); }, 10, 1, V(0, 0, -1), { ap: (u, v, p) => [p.x, p.y, 3.3, 65], color: '#fff' });
@@ -156,28 +156,28 @@ function buildHull(b, q) {
 const tube = (pts, r, seg, rad, closed) => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, closed), seg, r, rad, closed);
 const I4 = new THREE.Matrix4();
 function buildCargo(b, q) {
-  const rad = [5, 6, 8][q];
+  const lt = quality.lite, rad = lt ? 3 : [5, 6, 8][q];
   // painter: a loose coil on the foredeck, made fast through the stem
   const c = [], cz = -2.72, cy = z => sheer(z) + .032; for (let i = 0; i <= 90; i++) { const t = i / 90, a = t * Math.PI * 2 * 5.3, up = t > .62 ? 1 : 0, r = (up ? .076 + (t - .62) * .09 : .118 - t * .082) + .003 * Math.sin(i * 1.3), z = cz + Math.sin(a) * r * .96; c.push(V(Math.cos(a) * r + .006 * Math.sin(a * .37), cy(z) + .012 + smooth(.56, .68, t) * .021 + .0015 * Math.sin(i * 2.3), z)); }
   const last = c[c.length - 1]; c.push(V(last.x + .03, cy(cz) + .05, cz - .1), V(.045, cy(-2.98) + .012, -2.98), V(.02, cy(-3.1) + .012, -3.10), V(0, cy(-3.2) + .03, -3.2), V(-.035, cy(-3.24) - .05, -3.235), V(0, cy(-3.24) - .1, -3.29), V(.035, cy(-3.24) - .04, -3.24), V(.004, cy(-3.2) + .045, -3.195));
-  const g = tube(c, .0105, [130, 180, 230][q], rad); let len = 0; for (let i = 1; i < c.length; i++) len += c[i].distanceTo(c[i - 1]);
+  const g = tube(c, .0105, lt ? 96 : [130, 180, 230][q], rad); let len = 0; for (let i = 1; i < c.length; i++) len += c[i].distanceTo(c[i - 1]);
   b.geo(g, I4, { kind: ROPE, color: '#b89a6a', ap: (p, u, v) => [u * len, v, 0, 0] });
   // waterproof camera bag: waxed canvas, flap, webbing straps, lying behind the thwart
   const M = new THREE.Matrix4().compose(V(-.10, .185, -2.225), new THREE.Quaternion().setFromEuler(new THREE.Euler(-.10, .16, .02)), V(1, 1, 1)), bag = '#6d6440', web = '#2a2118';
-  const box = (l, h, d, r, x, y, z, o, s = 3) => { const e = new RoundedBoxGeometry(l, h, d, s, r); b.geo(e, new THREE.Matrix4().makeTranslation(x, y, z).premultiply(M), { kind: CLOTH, ap: p => [p.x + p.z, p.y + p.z, 0, 0], ...o }); };
+  const box = (l, h, d, r, x, y, z, o, s = 3) => { const e = new RoundedBoxGeometry(l, h, d, lt ? 1 : s, r); b.geo(e, new THREE.Matrix4().makeTranslation(x, y, z).premultiply(M), { kind: CLOTH, ap: p => [p.x + p.z, p.y + p.z, 0, 0], ...o }); };
   box(.27, .19, .165, .045, 0, 0, 0, { color: bag }); box(.284, .055, .178, .026, 0, .082, .0, { color: '#7a7048' }); box(.278, .105, .02, .009, 0, .055, .085, { color: '#7a7048' });
   box(.15, .075, .028, .012, 0, -.048, .086, { color: '#5f5738' }); for (const x of [-.075, .075]) { box(.022, .165, .008, .003, x, .035, .0975, { color: web }, 1); box(.022, .008, .175, .003, x, .112, 0, { color: web }, 1); box(.030, .024, .008, .003, x, -.012, .102, { color: '#b08a4a', kind: ENAMEL }, 1); }
-  { const s = tube([V(-.135, .06, 0), V(-.17, .115, .02), V(-.10, .152, .05), V(.02, .142, .035), V(.11, .15, -.01), V(.168, .11, -.01), V(.137, .05, 0)], .008, 28, 5); s.scale(1, 1, 1.7); b.geo(s, M, { kind: CLOTH, color: web, ap: (p, u, v) => [u * .4, v * .05, 0, 0] }); }
+  { const s = tube([V(-.135, .06, 0), V(-.17, .115, .02), V(-.10, .152, .05), V(.02, .142, .035), V(.11, .15, -.01), V(.168, .11, -.01), V(.137, .05, 0)], .008, lt ? 12 : 28, lt ? 3 : 5); s.scale(1, 1, 1.7); b.geo(s, M, { kind: CLOTH, color: web, ap: (p, u, v) => [u * .4, v * .05, 0, 0] }); }
   // enamel mug, standing on the thwart
-  const mug = new THREE.LatheGeometry([[0, .003], [.034, .003], [.0385, .008], [.0405, .03], [.0415, .074], [.0435, .0765], [.0432, .079], [.0395, .076], [.0385, .03], [.036, .012], [0, .011]].map(p => new THREE.Vector2(...p)), [16, 24, 32][q]), mm = new THREE.Matrix4().makeRotationY(.6).setPosition(.215, .298, -2.02);
+  const mug = new THREE.LatheGeometry([[0, .003], [.034, .003], [.0385, .008], [.0405, .03], [.0415, .074], [.0435, .0765], [.0432, .079], [.0395, .076], [.0385, .03], [.036, .012], [0, .011]].map(p => new THREE.Vector2(...p)), lt ? 12 : [16, 24, 32][q]), mm = new THREE.Matrix4().makeRotationY(.6).setPosition(.215, .298, -2.02);
   const blue = p => p.y > .0725; { const n = mug.attributes.position, a = new Float32Array(n.count * 3), w = new THREE.Color('#ece8dc'), bl = new THREE.Color('#123a78'); for (let i = 0; i < n.count; i++) (n.getY(i) > .0725 ? bl : w).toArray(a, i * 3); mug.setAttribute('color', new THREE.BufferAttribute(a, 3)); }
-  b.geo(mug, mm, { kind: ENAMEL }); b.geo(tube([V(.040, .062, 0), V(.062, .064, 0), V(.071, .045, 0), V(.062, .024, 0), V(.040, .022, 0)], .0042, 16, 6), mm, { kind: ENAMEL, color: '#123a78' });
+  b.geo(mug, mm, { kind: ENAMEL }); b.geo(tube([V(.040, .062, 0), V(.062, .064, 0), V(.071, .045, 0), V(.062, .024, 0), V(.040, .022, 0)], .0042, lt ? 8 : 16, lt ? 4 : 6), mm, { kind: ENAMEL, color: '#123a78' });
   b.geo(new THREE.CircleGeometry(.0385, 20).rotateX(-Math.PI / 2).translate(0, .058, 0), mm, { kind: BILGE, color: '#52260c' });
   // stern: a yellow jerrycan (no boat in Uganda is without one) and a papyrus basket
-  const J = new THREE.Matrix4().compose(V(.10, .262, 1.42), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, .5, 0)), V(1, 1, 1)), jc = '#c08a12', part = (l, h, d, r, x, y, z, c = jc, rot = 0) => b.geo(new RoundedBoxGeometry(l, h, d, 3, r), new THREE.Matrix4().makeRotationZ(rot).setPosition(x, y, z).premultiply(J), { kind: PLASTIC, color: c });
+  const J = new THREE.Matrix4().compose(V(.10, .262, 1.42), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, .5, 0)), V(1, 1, 1)), jc = '#c08a12', part = (l, h, d, r, x, y, z, c = jc, rot = 0) => b.geo(new RoundedBoxGeometry(l, h, d, lt ? 1 : 3, r), new THREE.Matrix4().makeRotationZ(rot).setPosition(x, y, z).premultiply(J), { kind: PLASTIC, color: c });
   part(.26, .34, .17, .045, 0, 0, 0); part(.20, .03, .035, .014, -.01, .225, 0); part(.03, .07, .035, .013, -.10, .195, 0); part(.03, .07, .035, .013, .06, .195, 0, jc, .35); part(.2, .2, .178, .03, 0, -.02, 0); b.geo(new THREE.CylinderGeometry(.027, .027, .045, 14), new THREE.Matrix4().makeRotationZ(-.35).setPosition(.105, .19, 0).premultiply(J), { kind: PLASTIC, color: '#7c1a10' });
-  b.geo(new THREE.LatheGeometry([[0, .0], [.12, 0], [.15, .03], [.175, .12], [.185, .2], [.192, .205], [.18, .21], [.168, .12], [.14, .035], [0, .02]].map(p => new THREE.Vector2(...p)), [18, 26, 36][q]), new THREE.Matrix4().setPosition(-.17, .08, .98), { kind: WEAVE, color: '#c2a163', ap: (p, u, v) => [u * 1.1, v * .55, 0, 1] });
-  b.geo(new THREE.SphereGeometry(.15, 18, 10).scale(1, .38, 1), new THREE.Matrix4().setPosition(-.17, .235, .98), { kind: CLOTH, color: '#7d2f1c', ap: p => [p.x, p.z, 0, 0] });
+  b.geo(new THREE.LatheGeometry([[0, .0], [.12, 0], [.15, .03], [.175, .12], [.185, .2], [.192, .205], [.18, .21], [.168, .12], [.14, .035], [0, .02]].map(p => new THREE.Vector2(...p)), lt ? 12 : [18, 26, 36][q]), new THREE.Matrix4().setPosition(-.17, .08, .98), { kind: WEAVE, color: '#c2a163', ap: (p, u, v) => [u * 1.1, v * .55, 0, 1] });
+  b.geo(new THREE.SphereGeometry(.15, lt ? 10 : 18, lt ? 5 : 10).scale(1, .38, 1), new THREE.Matrix4().setPosition(-.17, .235, .98), { kind: CLOTH, color: '#7d2f1c', ap: p => [p.x, p.z, 0, 0] });
 }
 
 // the boat's name, lettered by hand on the coaming
@@ -202,7 +202,7 @@ function buildPaddle(q) {
     const t = (y - B0) / (L - B0), w = Math.pow(Math.sin(Math.PI * Math.pow(t, .74)), .72) * .088; return [Math.max(w, .0158 * (1 - t)) + .0008, lerp(.0158, .0045, Math.pow(t, .6))]; };
   const skin = (u, a) => { const y = u < .2 ? Math.pow(u / .2, 2.3) * .1 : u < .5 ? lerp(.1, B0, (u - .2) / .3) : lerp(B0, L, (u - .5) / .5), [w, d] = prof(y), t = clamp((y - B0) / .2), cx = Math.cos(a), cs = Math.sin(a);
     return V(cx * w, -y, lerp(cs, cs * (.35 + .65 * Math.pow(1 - Math.min(1, Math.abs(cx)), 1.2) * 1.5), t) * d); };
-  for (const f of [0, 1]) b.patch((u, v) => skin(u, (v + f) * Math.PI), [36, 56, 72][q], [5, 7, 9][q], (p, u, v) => V(Math.cos((v + f) * Math.PI), u < .001 ? 50 : 0, Math.sin((v + f) * Math.PI) * 4), { ap: (u, v, p) => [p.y, p.x, 5.1, 30 + L + p.y], color: '#f4dcc0' }); // the same grain on both faces, so that no seam shows along the shaft
+  for (const f of [0, 1]) b.patch((u, v) => skin(u, (v + f) * Math.PI), quality.lite ? 26 : [36, 56, 72][q], quality.lite ? 4 : [5, 7, 9][q], (p, u, v) => V(Math.cos((v + f) * Math.PI), u < .001 ? 50 : 0, Math.sin((v + f) * Math.PI) * 4), { ap: (u, v, p) => [p.y, p.x, 5.1, 30 + L + p.y], color: '#f4dcc0' }); // the same grain on both faces, so that no seam shows along the shaft
   return b.build();
 }
 
@@ -248,7 +248,7 @@ function armGeometry(side, q) {
     { cell: rough, rig, spread: .03, displace: (x, y, z) => { const e = Math.exp(-((z - E[2]) ** 2) / .012); return -.0075 * e * Math.sin(z * 78 + y * 40 + x * 20) - .0042 * Math.sin(z * 41 + x * 60 + y * 34) * (z > w[2] + .2 ? 1 : .2); } });
   // woven bracelet: three plaited cords
   const parts = [hand, fore, sleeve].map((g, i) => { const n = g.attributes.position, a = new Float32Array(n.count * 4), kd = new Float32Array(n.count).fill(i > 1 ? CLOTH : SKIN); for (let j = 0; j < n.count; j++) { a[j * 4] = n.getZ(j); a[j * 4 + 1] = Math.atan2(n.getY(j) - w[1], n.getX(j) - w[0]) * .055; } g.setAttribute('aP', new THREE.BufferAttribute(a, 4)); g.setAttribute('aK', new THREE.BufferAttribute(kd, 1)); return g; });
-  const bb = new Build(), cords = ['#c8381c', '#e0a21a', '#121110']; for (let s = 0; s < 3; s++) { const pts = []; for (let i = 0; i < 72; i++) { const a = i / 72 * 6.2832, ph = a * 11 + s * 2.0944; pts.push(V(w[0] + .001 + Math.cos(a) * (.0262 + .0018 * Math.cos(ph * 2)), w[1] + Math.sin(a) * (.0290 + .0018 * Math.cos(ph * 2)), w[2] + .044 + .0052 * Math.sin(ph))); } bb.geo(tube(pts, .0026, [72, 108, 144][q], 5, true), I4, { kind: ROPE, color: cords[s], ap: (p, u, v) => [u * .05, v, 0, 0] }); }
+  const bb = new Build(), cords = ['#c8381c', '#e0a21a', '#121110']; for (let s = 0; s < 3; s++) { const pts = []; for (let i = 0; i < 72; i++) { const a = i / 72 * 6.2832, ph = a * 11 + s * 2.0944; pts.push(V(w[0] + .001 + Math.cos(a) * (.0262 + .0018 * Math.cos(ph * 2)), w[1] + Math.sin(a) * (.0290 + .0018 * Math.cos(ph * 2)), w[2] + .044 + .0052 * Math.sin(ph))); } bb.geo(tube(pts, .0026, quality.lite ? 44 : [72, 108, 144][q], quality.lite ? 3 : 5, true), I4, { kind: ROPE, color: cords[s], ap: (p, u, v) => [u * .05, v, 0, 0] }); }
   [nails, bb].forEach((o, bone) => { const g = o.build(), n = g.attributes.position.count, si = new Uint16Array(n * 4), sw = new Float32Array(n * 4); for (let i = 0; i < n; i++) { si[i * 4] = bone; sw[i * 4] = 1; } g.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4)); g.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4)); parts.push(g); });
   armBase = mergeGeometries(parts); const g = armBase.clone();   // sculpted once; the left arm is the mirror image
   { for (const at of ['position', 'normal']) { const p = g.attributes[at]; for (let i = 0; i < p.count; i++) p.setX(i, -p.getX(i)); } const ix = g.index.array; for (let i = 0; i < ix.length; i += 3) { const t = ix[i]; ix[i] = ix[i + 1]; ix[i + 1] = t; } }
@@ -259,7 +259,7 @@ function armGeometry(side, q) {
 function legsGeometry(q) {
   const T = '#4a4a36', S = '#7d6f4a', P = [ell([0, .50, EYE_Z + .13], [.165, .24, .125], { color: S, k: .05 })];
   for (const s of [-1, 1]) P.push(...chain([[s * .105, .375, EYE_Z + .10, .092], [s * .165, .425, EYE_Z - .16, .082], [s * .205, .425, EYE_Z - .37, .068]], { k: .05, color: T }), ...chain([[s * .205, .42, EYE_Z - .37, .062], [s * .20, .27, EYE_Z - .36, .060], [s * .185, .13, EYE_Z - .30, .054]], { k: .03, color: T }));
-  const g = sculpt(P, { cell: [.032, .028, .025][q], displace: (x, y, z) => -.007 * Math.exp(-((z - EYE_Z + .28) ** 2) / .012) * Math.sin(z * 95 + y * 60) - .004 * Math.sin(z * 30 + x * 44 + y * 20) });
+  const g = sculpt(P, { cell: quality.lite ? .040 : [.032, .028, .025][q], displace: (x, y, z) => -.007 * Math.exp(-((z - EYE_Z + .28) ** 2) / .012) * Math.sin(z * 95 + y * 60) - .004 * Math.sin(z * 30 + x * 44 + y * 20) });
   const n = g.attributes.position, a = new Float32Array(n.count * 4); for (let j = 0; j < n.count; j++) { a[j * 4] = n.getZ(j); a[j * 4 + 1] = n.getX(j) + n.getY(j); } g.setAttribute('aP', new THREE.BufferAttribute(a, 4)); g.setAttribute('aK', new THREE.BufferAttribute(new Float32Array(n.count).fill(CLOTH), 1)); return g;
 }
 
@@ -275,6 +275,7 @@ export function buildCanoe() {
   const arms = new THREE.Group(), hands = [-1, 1].map(side => {
     const bones = [new THREE.Bone(), new THREE.Bone(), new THREE.Bone()]; bones[1].position.set(WR[0] * side, WR[1], WR[2]); bones[2].position.set(EL[0] * side, EL[1], EL[2]); bones.forEach(b => { arms.add(b); b.updateMatrixWorld(true); });
     const m = new THREE.SkinnedMesh(armGeometry(side, q), mat); m.bind(new THREE.Skeleton(bones), new THREE.Matrix4()); m.frustumCulled = false; m.receiveShadow = true; /* casting would only give self-shadow noise this close to the eye */ m.layers.set(1); arms.add(m); return { side, bones, m }; });
+  if (quality.lite) for (const m of [hull, cargo, legs, paddle]) { m.castShadow = false; m.layers.set(1); }
   group.add(hull, cargo, legs, namePlate(), paddle, arms);
 
   const setBasis = (bone, y, z) => { X.crossVectors(y, z).normalize(); Y.crossVectors(z, X); mB.makeBasis(X, Y, z); bone.quaternion.setFromRotationMatrix(mB); };

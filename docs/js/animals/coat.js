@@ -228,7 +228,7 @@ export function dress(rig, parts, opt, { layers = LV(0, 7, 10), center = [0, .5,
   } };
   o.lod(.001); return o;
 }
-export const pixel = (camera, dist) => dist * Math.tan(camera.fov * Math.PI / 360) * 2 / 1080;
+export const pixel = (camera, dist) => dist * Math.tan(camera.fov * Math.PI / 360) * 2 / (quality.lite ? 540 : 1080);
 
 // ---------- legs ----------
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), T = V();

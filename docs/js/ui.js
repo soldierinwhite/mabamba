@@ -2,10 +2,11 @@
 // Look: a waterproof field notebook, and the painted lettering of Ugandan fishing canoes.
 import { rng, clamp, lerp, smooth, noise2 } from './shared.js';
 import { lower } from './species.js';
+import { pad, padKeys } from './pad.js';
 
 const FONTS = 'https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:ital,wght@0,400;0,600;0,700;1,400&family=Kalam:wght@400;700&family=Lemon&display=swap';
 const calm = matchMedia('(prefers-reduced-motion: reduce)'), touch = matchMedia('(pointer: coarse)');
-const fingers = () => touch.matches || !!document.querySelector('.pl-touch'); // player.js adds its touch controls on the first touch
+const fingers = () => !pad.on && (touch.matches || !!document.querySelector('.pl-touch')); // player.js adds its touch controls on the first touch
 const NS = 'http://www.w3.org/2000/svg';
 
 // ---- small DOM helpers ----
@@ -94,7 +95,7 @@ const WHEN = { frog: 'Any hour. They call loudest after dusk.', sitatunga: 'Dawn
 const DIR16 = ['north', 'north-west', 'west', 'south-west', 'south', 'south-east', 'east', 'north-east'];
 const facing = a => DIR16[Math.round((((a % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2)) / (Math.PI / 4)) % 8];
 const sizeTarget = s => s.size < .05 ? .2 : s.size < .2 ? .34 : s.size < .5 ? .4 : .46; // same numbers as photo.js
-const KEYS = () => fingers()
+const KEYS = () => pad.on ? padKeys() : fingers()
   ? [[['Left pad'], 'Paddle and steer'], [['Drag'], 'Look around'], [['Camera'], 'Raise it, then press the shutter'], [['Slider'], 'Zoom, or pinch'], [['Speech bubble'], 'Ask Nakato for a hint'], [['Clock'], 'Rest and let time pass']]
   : [[['W', 'A', 'S', 'D'], 'Paddle and steer'], [['Mouse'], 'Look around'], [['Space'], 'Raise or lower the camera'], [['Click'], 'Take the picture'], [['Wheel'], 'Zoom the lens'],
     [['Right click'], 'Hold to raise the camera'], [['Shift'], 'Paddle hard. Fast, but loud'], [['R'], 'Rest and let time pass'], [['H'], 'Ask Nakato for a hint'], [['J', 'Tab'], 'Open the notebook'], [['Arrows'], 'Aim the raised camera, or turn notebook pages']];
@@ -110,7 +111,7 @@ export function createUI({ root, species, layout, game }) {
   const dl = { api: null }; // the host page may offer downloads
   (async () => { try { const d = await window.claude?.use?.('downloads'); if (d && typeof d.save === 'function') dl.api = d; } catch {} })();
   const toApp = ({ filename, data }) => new Promise((ok, no) => { const r = new FileReader(); r.onerror = no; r.onload = () => { window.onMabambaSaved = y => { window.onMabambaSaved = null; y ? ok() : no(new Error('not saved')); }; window.MabambaApp.save(filename, data.type || 'application/octet-stream', r.result.split(',')[1]); }; r.readAsDataURL(data); }); // the Android app asks the player where to put the file
-  if (window.top === window) dl.api = { async save({ filename, data }) { if (window.MabambaApp) return toApp({ filename, data }); const a = el('a', { href: URL.createObjectURL(data), download: filename }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); } }; // on its own page: an ordinary download
+  if (window.top === window && !pad.tv) dl.api = { async save({ filename, data }) { if (window.MabambaApp) return toApp({ filename, data }); const a = el('a', { href: URL.createObjectURL(data), download: filename }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); } }; // on its own page: an ordinary download
 
   // ==== loading ====
   const load = (() => {
@@ -147,11 +148,13 @@ export function createUI({ root, species, layout, game }) {
   const used = { ...game.settings.hints }; let camUp = false, hintKey = '';
   const did = k => { if (used[k]) return; used[k] = 1; call('onSetting', 'hints', { ...used }); drawHints(); };
   function drawHints() {
-    const t = fingers(), all = camUp ? [['zoom', t ? 'Slider' : 'Wheel', 'Zoom'], ['shoot', t ? 'Big button' : 'Click', 'Take the picture'], ['lower', t ? 'Arrow' : 'Space', 'Lower the camera']]
+    const t = fingers(), b = pad.name, all = pad.on ? camUp ? [['zoom', pad.remote ? 'Hold OK' : `${b.l1} ${b.r1}`, 'Zoom'], ['shoot', pad.remote ? 'OK' : b.a, 'Take the picture'], ['lower', pad.remote ? 'Back' : b.b, 'Lower the camera']]
+        : [['paddle', pad.remote ? 'Arrows' : 'Left stick', 'Paddle and steer'], ...(pad.remote ? [] : [['look', 'Right stick', 'Look around']]), ['raise', pad.remote ? 'OK' : b.a, 'Raise the camera'], ['journal', pad.remote ? 'Hold OK' : b.y, 'Open the notebook']]
+      : camUp ? [['zoom', t ? 'Slider' : 'Wheel', 'Zoom'], ['shoot', t ? 'Big button' : 'Click', 'Take the picture'], ['lower', t ? 'Arrow' : 'Space', 'Lower the camera']]
       : [['paddle', t ? 'Left pad' : 'W A S D', 'Paddle and steer'], ['look', t ? 'Drag' : 'Mouse', 'Look around'], ['raise', t ? 'Camera' : 'Space', 'Raise the camera'], ['journal', t ? 'Book' : 'J', 'Open the notebook']];
     const now = all.filter(h => !used[h[0]]), key = now.map(h => h[0]).join() + camUp; if (key === hintKey) return; hintKey = key;
     for (const li of [...hintBox.children]) if (!now.some(h => h[0] === li.dataset.k)) { li.classList.add('out'); setTimeout(() => li.remove(), 500); }
-    for (const [k, keys, text] of now) if (![...hintBox.children].some(li => li.dataset.k === k && !li.classList.contains('out'))) { const li = keyRow([keys === 'W A S D' ? keys.split(' ') : [keys], text]); li.dataset.k = k; hintBox.append(li); }
+    for (const [k, keys, text] of now) if (![...hintBox.children].some(li => li.dataset.k === k && !li.classList.contains('out'))) { const li = keyRow([keys === 'W A S D' || keys === `${b.l1} ${b.r1}` ? keys.split(' ') : [keys], text]); li.dataset.k = k; hintBox.append(li); }
   }
 
   function drawMarks(fresh) { const n = have(); for (const s of species) { const on = !!game.photos[s.id]; marks[s.id].classList.toggle('on', on); if (s.id === fresh) flash(marks[s.id], 'pop'); } countText.textContent = `${n} of ${species.length}`; book.setAttribute('aria-label', `Open the notebook. ${n} of ${species.length} animals photographed`); }
@@ -259,7 +262,7 @@ export function createUI({ root, species, layout, game }) {
   // ==== the notebook ====
   let jr = null, openedAt = 0, page = 'animals', sel = null, mapBase = null;
   function journal(open, only) { // only: just the trips, over the title
-    if (!open) { if (jr) { const b = jr.box; jr = null; b.classList.add('gone'); b.inert = true; setTimeout(() => b.remove(), calm.matches ? 20 : 260); document.activeElement?.blur(); } return; }
+    if (!open) { if (jr) { const b = jr.box; jr = null; b.classList.add('gone'); b.inert = true; setTimeout(() => b.remove(), calm.matches ? 20 : 260); document.activeElement?.blur(); if (pad.on && titleBox && !goBtn.disabled) goBtn.focus(); } return; }
     if (!only) did('journal'); if (document.pointerLockElement) document.exitPointerLock(); openedAt = performance.now(); if (jr) jr.box.remove();
     const pages = only ? [['trips', 'Trips']] : [['animals', 'Animals'], ['map', 'Map'], ['trips', 'Trips'], ['help', ['Controls', el('span', {}, ' and settings')]]], body = el('.pages');
     const tabs = el('nav.tabs', { 'aria-label': 'Notebook pages' }, pages.map(([id, t]) => el('button', { type: 'button', onclick: () => turn(id, true) }, t)));
@@ -318,7 +321,7 @@ export function createUI({ root, species, layout, game }) {
   // ---- trips ----
   // run a step that leaves the current trip; if that trip could not be kept, ask first
   async function leaveBy(box, go) {
-    const old = [...box.childNodes], back = () => box.replaceChildren(...old); for (const b of box.querySelectorAll('button')) b.disabled = true;
+    const old = [...box.childNodes], back = () => { box.replaceChildren(...old); if (pad.on) box.querySelector('button:not(:disabled)')?.focus(); }; for (const b of box.querySelectorAll('button')) b.disabled = true;
     try { await go(false); } catch (e) { const ask = e.unsaved, stay = el('button.txt', { type: 'button', onclick: back }, ask ? 'Stay on this trip' : 'Back');
       box.replaceChildren(el('.over', {}, el('span', { role: 'alert' }, ask ? 'This browser could not keep your current trip. Go on and lose its photos?' : 'That trip could not be opened.'), ask && el('button.txt.danger', { type: 'button', onclick: () => go(true).catch(back) }, 'Lose them'), stay)); stay.focus(); }
     for (const b of old.flatMap(n => [...(n.querySelectorAll?.('button') || [])])) b.disabled = false;
@@ -327,7 +330,7 @@ export function createUI({ root, species, layout, game }) {
   function tripsPage() {
     const n = have(), playing = game.mode !== 'title', status = el('p.note', { role: 'status' }), list = el('ul.trips'), tell = t => { status.textContent = t; };
     const pick = el('input', { type: 'file', accept: '.json,application/json', hidden: true, onchange: async () => { const f = pick.files[0]; pick.value = ''; if (!f) return; try { await ui.trips.open(f); await draw(); tell('Added to your saved trips. Press Load to play it.'); } catch { tell('That file is not a Mabamba trip, or there was no room for it.'); } } });
-    const working = async (b, job, ok, bad) => { b.disabled = true; try { await job(); await draw(); tell(ok); } catch (e) { console.warn(e); tell(bad); } b.disabled = false; };
+    const working = async (b, job, ok, bad) => { b.disabled = true; try { await job(); await draw(); tell(ok); } catch (e) { console.warn(e); tell(bad); } b.disabled = false; if (pad.on && jr && !jr.box.contains(document.activeElement)) (b.isConnected ? b : list.querySelector('button') || left.querySelector('button'))?.focus(); };
     function row(c) {
       const acts = el('.acts'), label = `Day ${c.day}, ${c.count} of ${species.length} animals`;
       const idle = () => acts.replaceChildren(el('button.paint.small', { type: 'button', 'aria-label': `Load the trip: ${label}`, onclick: () => leaveBy(acts, f => ui.trips.load(c.id, f)) }, 'Load'),
@@ -340,7 +343,7 @@ export function createUI({ root, species, layout, game }) {
     if (playing || n) left.append(el('p', {}, `Day ${game.day}, ${clock(game.hour)}. ${n} of ${species.length} animals in the notebook.`), el('.tools', {}, el('button.paint', { type: 'button', onclick: e => working(e.currentTarget, () => ui.trips.save(), 'Trip saved.', 'This browser could not save the trip.') }, 'Save this trip'), el('button.paint.small', { type: 'button', onclick: () => leaveBy(left, f => ui.trips.fresh(f)) }, 'New game')));
     else left.append(el('p', {}, 'No trip under way.'));
     return [el('.page', {}, el('h2', {}, 'This trip'), left, status, el('p.hand', {}, 'The game remembers where you are by itself. Save a trip to come back to this very moment. A new game keeps the old trip for you.'),
-      el('h3', {}, 'From another device'), el('p', {}, 'Save a trip to a file there, then open that file here.'), el('button.paint.small', { type: 'button', onclick: () => pick.click() }, 'Load from a file'), pick),
+      ...(pad.tv ? [] : [el('h3', {}, 'From another device'), el('p', {}, 'Save a trip to a file there, then open that file here.'), el('button.paint.small', { type: 'button', onclick: () => pick.click() }, 'Load from a file'), pick])), // a television has no files to choose from
       el('.page', {}, el('h2', {}, 'Saved trips'), list)];
   }
 
@@ -391,7 +394,7 @@ export function createUI({ root, species, layout, game }) {
     if (m === 'finale') queue.length = 0; if (m === 'dev') { load(1); root.querySelector('.loading')?.remove(); } if (m === 'play') { drawMarks(); drawHints(); setTimeout(next, 500); }
   }
   function step(dir) { // arrow keys: jump to the nearest control in that direction
-    const box = fin || jr?.box, now = document.activeElement, all = [...box.querySelectorAll('button:not(:disabled)')].filter(b => b.offsetParent !== null || b.getClientRects().length); if (!all.includes(now)) return all[0]?.focus();
+    const box = fin || jr?.box || titleBox; if (!box) return; const now = document.activeElement, all = [...box.querySelectorAll('button:not(:disabled)')].filter(b => b.offsetParent !== null || b.getClientRects().length); if (!all.includes(now)) return all[0]?.focus();
     const a = now.getBoundingClientRect(), ax = (a.left + a.right) / 2, ay = (a.top + a.bottom) / 2, h = dir === 'ArrowLeft' || dir === 'ArrowRight', sgn = dir === 'ArrowRight' || dir === 'ArrowDown' ? 1 : -1; let best = null, bd = 1e9;
     for (const b of all) { if (b === now) continue; const r = b.getBoundingClientRect(), dx = (r.left + r.right) / 2 - ax, dy = (r.top + r.bottom) / 2 - ay, along = (h ? dx : dy) * sgn, off = Math.abs(h ? dy : dx); if (along < 6) continue; const d = along + off * 2.6; if (d < bd) { bd = d; best = b; } }
     if (!best) return; best.focus(); best.onfocus?.(); best.scrollIntoView({ block: 'nearest' }); // onfocus by hand too: browsers skip it while the window itself lacks focus
@@ -404,11 +407,18 @@ export function createUI({ root, species, layout, game }) {
     else if (k.startsWith('Arrow')) step(k); else if (k === 'Enter' || k === ' ' || k.startsWith('Page') || k === 'Home' || k === 'End' || e.ctrlKey || e.metaKey) { e.stopImmediatePropagation(); return; }
     e.preventDefault(); e.stopImmediatePropagation();
   }, true);
+  // the same surfaces, driven by a controller
+  const place0 = () => fin || jr?.box || titleBox;
+  const waiting = () => place0() === titleBox && goBtn?.disabled; // Start was pressed: do not wander off to New game
+  function press() { const box = place0(), b = document.activeElement; if (!box) return; if (box.contains(b) && b.tagName === 'BUTTON') { if (!b.disabled) b.click(); const at = place0(); if (!at || at.contains(document.activeElement)) return; } if (!waiting()) step('ArrowDown'); }
+  function tab(d) { if (!jr || jr.pages.length < 2) return; const i = jr.pages.findIndex(p => p[0] === page), n = (i + d + jr.pages.length) % jr.pages.length; jr.tabs.children[n].click(); jr.tabs.children[n].focus(); }
+  function scroll(y) { const box = place0(); if (!box) return; const can = n => n.scrollHeight > n.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(n).overflowY); let n = page === 'animals' && jr?.box === box && !narrow() ? jr.body.querySelector('.detail') : document.activeElement; while (n && box.contains(n) && !can(n)) n = n.parentElement; if (!n || !box.contains(n)) n = [...box.querySelectorAll('.page:last-child,.pages,.page,.hull,.fin-in')].find(can) || (can(box) ? box : null); if (n) n.scrollTop += y; }
+  addEventListener('pad-change', () => { hintKey = ''; hintBox.replaceChildren(); drawHints(); const list = titleBox?.querySelector('.controls'); if (list) list.replaceChildren(...KEYS().slice(0, fingers() ? 4 : 5).map(keyRow)); if (jr && page === 'help') jr.body.querySelector('.controls').replaceChildren(...KEYS().map(keyRow)); if (pad.on && place0() && !place0().contains(document.activeElement)) step('ArrowDown'); });
   addEventListener('resize', () => { if (jr && page === 'map') placeMap(); });
   touch.addEventListener?.('change', () => { hintKey = ''; hintBox.replaceChildren(); drawHints(); });
 
   function drop(id) { marks[id]?.remove(); delete marks[id]; if (sel === id) sel = null; drawMarks(); }
-  return Object.assign(ui, { drop, loading: load, title, waking, mode: setMode, hud, camera, warm, shutter() { flash(blades, 'go'); }, photo(r) { if (r.isNew) lastNew = r.species.id; photo(r); }, miss, say, place, journal, newDay, finale, closeFinale: () => fin?.close(), renew, reading: () => !!jr });
+  return Object.assign(ui, { drop, loading: load, title, waking, mode: setMode, hud, camera, warm, shutter() { flash(blades, 'go'); }, photo(r) { if (r.isNew) lastNew = r.species.id; photo(r); }, miss, say, place, journal, newDay, finale, closeFinale: () => fin?.close(), renew, reading: () => !!jr, step, press, tab, scroll });
 }
 
 // ---- painted canoe side ----

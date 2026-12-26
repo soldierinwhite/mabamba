@@ -6,6 +6,8 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.util.Base64;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
@@ -28,8 +30,10 @@ public class MainActivity extends Activity {
     private WebView web;
     private ValueCallback<Uri[]> picking;
     private byte[] saving;
+    private boolean tv;
+    private Pad pad;
 
-    @Override protected void onCreate(Bundle state) { super.onCreate(state); open(); }
+    @Override protected void onCreate(Bundle state) { super.onCreate(state); tv = getPackageManager().hasSystemFeature("android.software.leanback"); pad = new Pad(this, tv); open(); }
 
     private void open() {
         web = new WebView(this);
@@ -43,6 +47,8 @@ public class MainActivity extends Activity {
         s.setAllowContentAccess(true); // only for a trip file the player picks
         s.setSupportZoom(false);
         s.setTextZoom(100);
+        s.setUseWideViewPort(true); // the page may ask for its own width, as it does on a television
+        s.setLoadWithOverviewMode(true); // and is then shown whole, not cut off at the right and the bottom
         web.addJavascriptInterface(new Bridge(), "MabambaApp");
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { return !ours(r.getUrl()); } // true: go nowhere
@@ -58,6 +64,7 @@ public class MainActivity extends Activity {
             }
         });
         setContentView(web);
+        web.requestFocus();
         web.loadUrl(HOME);
         hideBars();
     }
@@ -66,7 +73,7 @@ public class MainActivity extends Activity {
 
     private void sorry() {
         String page = "<meta name=viewport content='width=device-width'><style>body{margin:0;height:100vh;display:grid;place-content:center;justify-items:center;gap:20px;background:#10251b;color:#e8f1ea;font:22px/1.5 sans-serif;text-align:center;padding:0 8vw}a{background:#ffc933;color:#10251b;font-weight:700;padding:14px 34px;border-radius:12px;text-decoration:none}</style>"
-            + "<div>Mabamba could not load.<br>The first time, it needs the internet. After that it also works without.</div><a href='" + HOME + "'>Try again</a>";
+            + "<div>Mabamba could not load.<br>The first time, it needs the internet. After that it also works without.</div><a autofocus href='" + HOME + "'>Try again</a>";
         web.loadDataWithBaseURL(HOME, page, "text/html", "utf-8", HOME);
     }
 
@@ -82,6 +89,10 @@ public class MainActivity extends Activity {
             });
         }
         /** Tells the page that Back comes to it as a question, so it need not add to the history. */
+        @JavascriptInterface public boolean tv() { return tv; }
+        /** The controller or remote as it is now, see Pad.state. The page asks once a frame. */
+        @JavascriptInterface public String pad() { return pad.state(); }
+        @JavascriptInterface public String padName() { return pad.name(); }
         @JavascriptInterface public boolean asksBack() { return true; }
         @JavascriptInterface public void awake(boolean on) {
             runOnUiThread(() -> { if (on) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); });
@@ -101,6 +112,10 @@ public class MainActivity extends Activity {
         }
     }
 
+    // Buttons and sticks go to the page as a state it can read, not as key presses: that is quicker, and works the same for every controller.
+    @Override public boolean dispatchKeyEvent(KeyEvent e) { return pad.key(e) || super.dispatchKeyEvent(e); }
+    @Override public boolean dispatchGenericMotionEvent(MotionEvent e) { return pad.motion(e) || super.dispatchGenericMotionEvent(e); }
+
     // The page answers Back itself while there is something to close: it lowers the camera or shuts the notebook.
     @SuppressWarnings("deprecation") @Override public void onBackPressed() { if (web == null) moveTaskToBack(true); else web.evaluateJavascript("!!(window.mabambaBack && mabambaBack())", shut -> { if (!"true".equals(shut)) moveTaskToBack(true); }); }
 
@@ -112,8 +127,8 @@ public class MainActivity extends Activity {
         } else getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
     }
 
-    @Override public void onWindowFocusChanged(boolean has) { super.onWindowFocusChanged(has); if (has) hideBars(); }
-    @Override protected void onPause() { if (web != null) web.onPause(); super.onPause(); } // the page saves the trip and goes quiet
+    @Override public void onWindowFocusChanged(boolean has) { super.onWindowFocusChanged(has); if (has) hideBars(); else pad.reset(); }
+    @Override protected void onPause() { pad.reset(); if (web != null) web.onPause(); super.onPause(); } // the page saves the trip and goes quiet
     @Override protected void onResume() { super.onResume(); if (web != null) web.onResume(); }
-    @Override protected void onDestroy() { if (web != null) { web.destroy(); web = null; } super.onDestroy(); }
+    @Override protected void onDestroy() { pad.close(); if (web != null) { web.destroy(); web = null; } super.onDestroy(); }
 }
