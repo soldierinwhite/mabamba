@@ -43,6 +43,10 @@ For a tablet without a browser there is also a small app, in `android/`, that op
 
 The same small app runs on Google TV and Android TV, with a game controller or, more simply, with the remote. Build it, turn on developer options and wireless debugging on the television, pair with `adb pair`, connect with `adb connect`, then run `adb install android/out/mabamba.apk`. Televisions have small graphics chips, so there the game draws a lighter version of the swamp. Choose another picture quality in the notebook if yours can do more. On a computer you can see that version by adding `?lite=1` to the address.
 
+### From Steam, or on a television with Steam Link
+
+`python windows/build.py` makes `windows/out/Mabamba.exe`, a small Windows program that opens the game full screen. Add it to Steam with **Games > Add a Non-Steam Game to My Library**. With Steam Link the computer then draws the picture and the television shows it. The page is drawn by Chrome, or by Edge if there is no Chrome, and trips are kept in `Saved Games\Mabamba`. The same script makes such a program for any other browser game: `python windows/build.py "Name" https://address icon.png`.
+
 It needs WebGL 2 and Chrome 89 or newer. Picture quality is chosen for you and adjusts if the device struggles. You can change it on the title screen.
 
 ## Running it yourself

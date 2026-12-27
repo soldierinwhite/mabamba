@@ -6,6 +6,7 @@ tools/_*
 __pycache__/
 .claude/
 android/out/
+windows/out/
 *.keystore
 *.keystore.*
 *.idsig
